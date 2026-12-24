@@ -1,0 +1,17 @@
+{
+  "name": "PopDrop - Local-First File Studio",
+  "short_name": "PopDrop",
+  "description": "100% local-first file conversion, AI background removal, Whisper transcription, and PDF organizer.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8F9FC",
+  "theme_color": "#FF6B4A",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

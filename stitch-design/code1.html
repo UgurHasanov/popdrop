@@ -1,0 +1,384 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PopDrop — Inline Quick Editor &amp; Instant Result</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#F8F9FC',
+        'on-surface': '#111827',
+        'on-surface-variant': '#475569',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#111827',
+        'surface-muted': '#EEF1F8',
+        'on-surface-muted': '#334155',
+        'outline': '#CBD5E1',
+        'outline-subtle': '#E2E8F0',
+        'primary': '#C93B1B',
+        'on-primary': '#FFFFFF',
+        'secondary': '#6D28D9',
+        'on-secondary': '#FFFFFF',
+        'coral-tangerine': '#FF6B4A',
+        'coral-tint': '#FFF0EC',
+        'on-coral-tint': '#8C1900',
+        'electric-violet': '#8B5CF6',
+        'violet-tint': '#F3EFFE',
+        'on-violet-tint': '#4C1D95',
+        'mint-green': '#10B981',
+        'mint-tint': '#ECFDF5',
+        'on-mint-tint': '#065F46',
+        'sunny-amber': '#F59E0B',
+        'amber-tint': '#FFFBEB',
+        'on-amber-tint': '#92400E',
+        'sky-cobalt': '#0EA5E9',
+        'cobalt-tint': '#F0F9FF',
+        'on-cobalt-tint': '#075985',
+        'success': '#047857',
+        'on-success': '#FFFFFF',
+        'success-tint': '#D1FAE5',
+        'on-success-tint': '#065F46',
+        'error': '#DC2626',
+        'on-error': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        '2xl': '32px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.02em', fontWeight: '800' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.02em', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.015em', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.01em', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.005em', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0em', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.01em', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0em', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.01em', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;family=Source+Code+Pro:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-coral-tint selection:text-on-coral-tint">
+
+  <div class="relative min-h-[1024px] flex flex-col justify-between overflow-x-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Ambient Neo-Pop Soft Color Washes -->
+    <div class="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+      <div class="absolute -top-24 left-1/4 w-96 h-96 rounded-full bg-coral-tint opacity-65 blur-3xl"></div>
+      <div class="absolute bottom-1/4 right-1/4 w-96 h-96 rounded-full bg-mint-tint opacity-75 blur-3xl"></div>
+    </div>
+
+    <!-- Minimalist Top Bar (Shared Shell) -->
+    <header class="relative z-10 w-full max-w-6xl mx-auto px-gutter-xl pt-gutter-lg pb-gutter-md flex items-center justify-between gap-gutter-md">
+      <a href="#" class="inline-flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full pr-2">
+        <span class="w-10 h-10 rounded-md bg-coral-tangerine text-on-primary flex items-center justify-center shadow-sm">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke="#FFFFFF" stroke-width="2.2"></circle>
+            <circle cx="12" cy="12" r="3.5" fill="#FFFFFF"></circle>
+            <path d="M12 3V7M21 12H17M12 21V17M3 12H7" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"></path>
+          </svg>
+        </span>
+        <span class="font-headline text-title-lg text-on-surface tracking-tight" data-design-text-token="title-lg">PopDrop</span>
+      </a>
+
+      <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+        <div role="tablist" aria-label="PopDrop workspace modes" class="inline-flex items-center gap-1 p-1.5 rounded-full bg-surface-muted/90 backdrop-blur-md border border-outline-subtle shadow-sm">
+          <button role="tab" aria-selected="true" tabindex="0" class="px-5 py-2 rounded-full bg-surface-card text-on-surface shadow-sm transition-colors duration-state-change">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Drop Zone</span>
+          </button>
+          <button role="tab" aria-selected="false" tabindex="-1" class="px-5 py-2 rounded-full text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Quick Recipes</span>
+          </button>
+          <button role="tab" aria-selected="false" tabindex="-1" class="px-5 py-2 rounded-full text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">History Shelf</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm">
+        <div class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-card/80 border border-outline-subtle">
+          <kbd class="font-mono text-mono-sm text-on-surface-muted bg-surface-muted px-2 py-0.5 rounded-sm" data-design-text-token="mono-sm">Ctrl+V</kbd>
+          <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Paste</span>
+          <span class="text-outline" aria-hidden="true">•</span>
+          <kbd class="font-mono text-mono-sm text-on-surface-muted bg-surface-muted px-2 py-0.5 rounded-sm" data-design-text-token="mono-sm">Ctrl+Space</kbd>
+          <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Wheel</span>
+        </div>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle theme" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-card text-on-surface border border-outline-subtle shadow-sm hover:bg-surface-muted active:scale-95 transition-transform duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">light_mode</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Bento Workspace: Compact Media Editor + Instant Result Card -->
+    <main class="relative z-10 flex-1 flex items-center w-full max-w-6xl mx-auto px-gutter-xl py-gutter-lg">
+      <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+
+        <!-- LEFT (7 cols): Inline Quick Editor Card -->
+        <section aria-label="Inline Quick Editor" class="lg:col-span-7 bg-surface-card/90 backdrop-blur-md border border-outline-subtle rounded-xl p-gutter-lg shadow-[0_16px_40px_-12px_rgba(17,24,39,0.08)] flex flex-col justify-between gap-gutter-md">
+          <!-- Editor Header & Quick Aspect-Ratio Chips -->
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div class="flex items-center gap-3">
+              <span class="w-9 h-9 rounded-md bg-coral-tint text-on-coral-tint flex items-center justify-center">
+                <span class="material-symbols-outlined text-title-lg" aria-hidden="true">tune</span>
+              </span>
+              <div>
+                <h1 class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Quick Editor</h1>
+                <p class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">baku-sunset.heic → .webp</p>
+              </div>
+            </div>
+
+            <!-- Aspect-Ratio Chips (1:1, 16:9, 9:16) -->
+            <div class="inline-flex items-center gap-1.5 p-1 rounded-full bg-surface-muted border border-outline-subtle" role="group" aria-label="Aspect ratio presets">
+              <button type="button" class="px-3 py-1 rounded-full font-mono text-mono-sm text-on-surface-variant hover:text-on-surface">
+                <span data-design-text-token="mono-sm">1:1</span>
+              </button>
+              <button type="button" class="px-3 py-1 rounded-full bg-surface-card text-on-surface shadow-sm font-mono text-mono-sm">
+                <span data-design-text-token="mono-sm">16:9</span>
+              </button>
+              <button type="button" class="px-3 py-1 rounded-full font-mono text-mono-sm text-on-surface-variant hover:text-on-surface">
+                <span data-design-text-token="mono-sm">9:16</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Interactive Before/After Split-Screen Comparison Slider -->
+          <div id="compare-stage" class="relative w-full h-72 rounded-lg overflow-hidden border border-outline-subtle select-none">
+            <!-- After Image (Full width underneath) -->
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBp6E63t0nYTxlJs3g1ZQb9_lx-PUI94SB1FNWGi1dazWE4AuUodHF2uY5I-B1M9E47RJ4igceTl55IwlUs8TplOyZ0LbX7y-k5Z6ko9nV8hVQ5Vgyj4XpXymjtKQopciQVBbV7XRmCYDPWk7uDx_w2Uho_qX0KVxUWpYPsXndB62TwKGZv6ps9dSYAup0JZLaOvSuOBEGG7g3aJeUERVhZ_CDKrdYGWExBqQDe405gosfSrw" alt="Compressed WebP output" class="w-full h-full object-cover">
+
+            <!-- Before Image (Clipped left half) -->
+            <div id="before-layer" class="absolute inset-y-0 left-0 w-1/2 overflow-hidden border-r-2 border-surface-card">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBp6E63t0nYTxlJs3g1ZQb9_lx-PUI94SB1FNWGi1dazWE4AuUodHF2uY5I-B1M9E47RJ4igceTl55IwlUs8TplOyZ0LbX7y-k5Z6ko9nV8hVQ5Vgyj4XpXymjtKQopciQVBbV7XRmCYDPWk7uDx_w2Uho_qX0KVxUWpYPsXndB62TwKGZv6ps9dSYAup0JZLaOvSuOBEGG7g3aJeUERVhZ_CDKrdYGWExBqQDe405gosfSrw" alt="Original HEIC photo" class="w-full h-full object-cover max-w-none" style="width: 620px;">
+            </div>
+
+            <!-- Corner Labels -->
+            <span class="absolute top-3 left-3 px-3 py-1 rounded-full bg-surface-card/90 backdrop-blur-md border border-outline-subtle font-mono text-mono-sm text-on-surface shadow-sm" data-design-text-token="mono-sm">
+              Original • 8.4 MB
+            </span>
+            <span class="absolute top-3 right-3 px-3 py-1 rounded-full bg-success-tint/95 backdrop-blur-md border border-mint-green/40 font-mono text-mono-sm text-on-success-tint shadow-sm" data-design-text-token="mono-sm">
+              WebP • 1.9 MB
+            </span>
+
+            <!-- Draggable Split Handle -->
+            <div id="split-handle" class="absolute inset-y-0 left-1/2 -translate-x-1/2 flex items-center justify-center pointer-events-none">
+              <div class="w-9 h-9 rounded-full bg-surface-card border-2 border-coral-tangerine shadow-md flex items-center justify-center text-primary">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">compare_arrows</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Video / Audio Timeline Trimmer with Glowing In/Out Handles -->
+          <div class="bg-surface rounded-lg border border-outline-subtle p-gutter-md flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-electric-violet" aria-hidden="true"></span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Timeline Trimmer</span>
+              </div>
+              <span class="font-mono text-mono-sm text-on-violet-tint bg-violet-tint px-2.5 py-0.5 rounded-full tabular-nums" data-design-text-token="mono-sm">
+                00:04.2 — 00:18.6 (14.4s)
+              </span>
+            </div>
+
+            <!-- Trimmer Track -->
+            <div class="relative h-12 rounded-md bg-surface-muted border border-outline-subtle flex items-center px-3 overflow-hidden">
+              <!-- Subtle Audio Waveform Bars -->
+              <div class="w-full flex items-center justify-between gap-1 opacity-45" aria-hidden="true">
+                <span class="w-1 h-3 rounded-full bg-on-surface-variant"></span>
+                <span class="w-1 h-6 rounded-full bg-on-surface-variant"></span>
+                <span class="w-1 h-4 rounded-full bg-on-surface-variant"></span>
+                <span class="w-1 h-8 rounded-full bg-electric-violet"></span>
+                <span class="w-1 h-5 rounded-full bg-electric-violet"></span>
+                <span class="w-1 h-9 rounded-full bg-electric-violet"></span>
+                <span class="w-1 h-7 rounded-full bg-electric-violet"></span>
+                <span class="w-1 h-4 rounded-full bg-electric-violet"></span>
+                <span class="w-1 h-8 rounded-full bg-electric-violet"></span>
+                <span class="w-1 h-6 rounded-full bg-electric-violet"></span>
+                <span class="w-1 h-5 rounded-full bg-electric-violet"></span>
+                <span class="w-1 h-7 rounded-full bg-electric-violet"></span>
+                <span class="w-1 h-3 rounded-full bg-on-surface-variant"></span>
+                <span class="w-1 h-5 rounded-full bg-on-surface-variant"></span>
+                <span class="w-1 h-3 rounded-full bg-on-surface-variant"></span>
+              </div>
+
+              <!-- Active Selected Range with Glowing In/Out Handles -->
+              <div class="absolute inset-y-1 left-14 right-16 rounded-sm border-2 border-electric-violet bg-electric-violet/10 flex items-center justify-between">
+                <button type="button" aria-label="Trim in handle" class="w-3 h-8 -ml-1.5 rounded-full bg-electric-violet shadow-[0_0_12px_rgba(139,92,246,0.7)]"></button>
+                <button type="button" aria-label="Trim out handle" class="w-3 h-8 -mr-1.5 rounded-full bg-electric-violet shadow-[0_0_12px_rgba(139,92,246,0.7)]"></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- RIGHT (5 cols): Completed Export & Instant Result Card -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="lg:col-span-5 bg-surface-card/90 backdrop-blur-md border border-outline-subtle rounded-xl p-gutter-lg shadow-[0_16px_40px_-12px_rgba(17,24,39,0.08)] flex flex-col justify-between gap-gutter-md">
+          <!-- Export Header + Green -77% Saved Badge -->
+          <div class="flex flex-col gap-gutter-md">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Ready to Pop</h2>
+                <p class="font-body text-body-md text-on-surface-variant" data-design-text-token="body-md">EXIF stripped • Lossless WebP</p>
+              </div>
+
+              <!-- COMPONENT: badge-success -->
+              <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-success-tint text-on-success-tint shrink-0">
+                <span class="material-symbols-outlined text-label-md" aria-hidden="true">check_circle</span>
+                <span class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">-77% Saved</span>
+              </span>
+            </div>
+
+            <!-- Draggable File Handle Card -->
+            <div draggable="true" class="group rounded-lg bg-surface border border-outline-subtle p-gutter-md flex items-center justify-between gap-3 cursor-grab active:cursor-grabbing hover:border-coral-tangerine transition-colors">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBp6E63t0nYTxlJs3g1ZQb9_lx-PUI94SB1FNWGi1dazWE4AuUodHF2uY5I-B1M9E47RJ4igceTl55IwlUs8TplOyZ0LbX7y-k5Z6ko9nV8hVQ5Vgyj4XpXymjtKQopciQVBbV7XRmCYDPWk7uDx_w2Uho_qX0KVxUWpYPsXndB62TwKGZv6ps9dSYAup0JZLaOvSuOBEGG7g3aJeUERVhZ_CDKrdYGWExBqQDe405gosfSrw" alt="baku-sunset.webp preview" class="w-11 h-11 rounded-md object-cover border border-outline-subtle shrink-0">
+                <div class="min-w-0">
+                  <p class="font-title text-title-md text-on-surface" data-design-text-token="title-md">baku-sunset.webp</p>
+                  <p class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">1.9 MB • 16:9</p>
+                </div>
+              </div>
+              <span class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-coral-tint text-on-coral-tint shrink-0">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">drag_indicator</span>
+                <span class="font-label text-label-md" data-design-text-token="label-md">Drag Out File</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Mini "Beam to Phone" QR Code Popover -->
+          <div class="rounded-lg bg-cobalt-tint/70 border border-sky-cobalt/30 p-gutter-md flex items-center gap-gutter-md">
+            <div class="w-20 h-20 rounded-md bg-surface-card p-2 border border-outline-subtle shrink-0 flex items-center justify-center shadow-sm">
+              <!-- Crisp Inline SVG QR Code -->
+              <svg viewBox="0 0 36 36" class="w-full h-full" aria-label="QR code to beam file to phone">
+                <rect x="2" y="2" width="10" height="10" rx="1.5" fill="#111827"></rect>
+                <rect x="4" y="4" width="6" height="6" rx="0.5" fill="#FFFFFF"></rect>
+                <rect x="5.5" y="5.5" width="3" height="3" fill="#111827"></rect>
+                <rect x="24" y="2" width="10" height="10" rx="1.5" fill="#111827"></rect>
+                <rect x="26" y="4" width="6" height="6" rx="0.5" fill="#FFFFFF"></rect>
+                <rect x="27.5" y="5.5" width="3" height="3" fill="#111827"></rect>
+                <rect x="2" y="24" width="10" height="10" rx="1.5" fill="#111827"></rect>
+                <rect x="4" y="26" width="6" height="6" rx="0.5" fill="#FFFFFF"></rect>
+                <rect x="5.5" y="27.5" width="3" height="3" fill="#111827"></rect>
+                <rect x="15" y="4" width="3" height="3" fill="#0EA5E9"></rect>
+                <rect x="19" y="8" width="3" height="3" fill="#111827"></rect>
+                <rect x="15" y="14" width="6" height="6" rx="1" fill="#0EA5E9"></rect>
+                <rect x="24" y="16" width="4" height="4" fill="#111827"></rect>
+                <rect x="30" y="22" width="4" height="4" fill="#111827"></rect>
+                <rect x="16" y="24" width="4" height="4" fill="#111827"></rect>
+                <rect x="23" y="28" width="5" height="5" fill="#0EA5E9"></rect>
+              </svg>
+            </div>
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-sky-cobalt" aria-hidden="true"></span>
+                <span class="font-title text-title-md text-on-cobalt-tint" data-design-text-token="title-md">Beam to Phone</span>
+              </div>
+              <p class="font-body text-body-md text-on-cobalt-tint/90" data-design-text-token="body-md">
+                Scan for instant local Wi-Fi transfer.
+              </p>
+              <span class="font-mono text-mono-sm text-on-cobalt-tint/80 tabular-nums" data-design-text-token="mono-sm">192.168.1.42:8080</span>
+            </div>
+          </div>
+
+          <!-- Primary Save Action -->
+          <footer class="flex items-center gap-gutter-sm">
+            <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-primary text-on-primary shadow-sm hover:opacity-90 active:scale-95 transition-transform duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">download_done</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Save to Folder</span>
+            </button>
+            <button type="button" class="inline-flex items-center justify-center px-5 py-3 rounded-full bg-surface-card text-on-surface border border-outline-subtle shadow-sm hover:bg-surface-muted transition-colors">
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Copy</span>
+            </button>
+          </footer>
+        </article>
+
+      </div>
+    </main>
+
+    <!-- Bottom Quick Recipes Bar -->
+    <footer class="relative z-10 w-full max-w-6xl mx-auto px-gutter-xl pb-gutter-xl pt-gutter-sm">
+      <div class="flex flex-col md:flex-row items-center justify-between gap-gutter-md bg-surface-card/80 backdrop-blur-md border border-outline-subtle rounded-xl px-gutter-lg py-gutter-md shadow-sm">
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="material-symbols-outlined text-title-lg text-primary" aria-hidden="true">bolt</span>
+          <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Quick Recipes</span>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center md:justify-end gap-2.5">
+          <div role="button" tabindex="0" class="bg-surface-card border border-outline-subtle rounded-full px-4 py-2 shadow-sm flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-coral-tangerine" aria-hidden="true"></span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Social Ready:</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Remove BG + WebP</span>
+          </div>
+          <div role="button" tabindex="0" class="bg-surface-card border border-outline-subtle rounded-full px-4 py-2 shadow-sm flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-mint-green" aria-hidden="true"></span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Podcast Clean:</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Trim + MP3</span>
+          </div>
+          <div role="button" tabindex="0" class="bg-surface-card border border-outline-subtle rounded-full px-4 py-2 shadow-sm flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-sunny-amber" aria-hidden="true"></span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Privacy Strip:</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Wipe GPS + JPG</span>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+
+
+</body></html>

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    (function () {
+      try {
+        var stored = localStorage.getItem('popdrop-color-scheme');
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) meta.content = stored || 'light dark';
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var isDark = stored === 'dark' || (!stored && prefersDark);
+        if (isDark) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    })();
+  </script>
+  <title>PopDrop — Local-First File Conversion &amp; Media Studio</title>
+  <meta name="description" content="Convert images, remove backgrounds with local AI, trim audio/video, organize PDFs, and transform JSON/CSV/YAML 100% locally in your browser." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#FF6B4A" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="PopDrop — Local-First File Conversion &amp; Media Studio" />
+  <meta property="og:description" content="100% private, browser-native file converter, AI background remover, Whisper transcriber, and PDF organizer." />
+  <meta property="og:image" content="/favicon.svg" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="PopDrop — Local-First File Studio" />
+  <meta name="twitter:description" content="Convert, compress, remove backgrounds, trim clips, and organize PDFs locally in one radial flick." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&family=Source+Code+Pro:wght@600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet" />
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-coral-tint selection:text-on-coral-tint">
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

@@ -1,0 +1,296 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PopDrop — Active Radial Action Wheel</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#F8F9FC',
+        'on-surface': '#111827',
+        'on-surface-variant': '#475569',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#111827',
+        'surface-muted': '#EEF1F8',
+        'on-surface-muted': '#334155',
+        'outline': '#CBD5E1',
+        'outline-subtle': '#E2E8F0',
+        'primary': '#C93B1B',
+        'on-primary': '#FFFFFF',
+        'secondary': '#6D28D9',
+        'on-secondary': '#FFFFFF',
+        'coral-tangerine': '#FF6B4A',
+        'coral-tint': '#FFF0EC',
+        'on-coral-tint': '#8C1900',
+        'electric-violet': '#8B5CF6',
+        'violet-tint': '#F3EFFE',
+        'on-violet-tint': '#4C1D95',
+        'mint-green': '#10B981',
+        'mint-tint': '#ECFDF5',
+        'on-mint-tint': '#065F46',
+        'sunny-amber': '#F59E0B',
+        'amber-tint': '#FFFBEB',
+        'on-amber-tint': '#92400E',
+        'sky-cobalt': '#0EA5E9',
+        'cobalt-tint': '#F0F9FF',
+        'on-cobalt-tint': '#075985',
+        'success': '#047857',
+        'on-success': '#FFFFFF',
+        'success-tint': '#D1FAE5',
+        'on-success-tint': '#065F46',
+        'error': '#DC2626',
+        'on-error': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        '2xl': '32px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.02em', fontWeight: '800' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.02em', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.015em', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.01em', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.005em', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0em', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.01em', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0em', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.01em', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;family=Source+Code+Pro:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-coral-tint selection:text-on-coral-tint">
+
+  <div class="relative min-h-[1024px] flex flex-col justify-between overflow-x-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Ambient Neo-Pop Soft Color Washes (Image Accent: Coral Tangerine) -->
+    <div class="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+      <div class="absolute top-1/4 left-1/3 w-[440px] h-[440px] rounded-full bg-coral-tint opacity-80 blur-3xl"></div>
+      <div class="absolute bottom-1/4 right-1/4 w-80 h-80 rounded-full bg-mint-tint opacity-75 blur-3xl"></div>
+    </div>
+
+    <!-- Minimalist Top Bar (Shared Shell) -->
+    <header class="relative z-10 w-full max-w-6xl mx-auto px-gutter-xl pt-gutter-lg pb-gutter-md flex items-center justify-between gap-gutter-md">
+      <a href="#" class="inline-flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full pr-2">
+        <span class="w-10 h-10 rounded-md bg-coral-tangerine text-on-primary flex items-center justify-center shadow-sm">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke="#FFFFFF" stroke-width="2.2"></circle>
+            <circle cx="12" cy="12" r="3.5" fill="#FFFFFF"></circle>
+            <path d="M12 3V7M21 12H17M12 21V17M3 12H7" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"></path>
+          </svg>
+        </span>
+        <span class="font-headline text-title-lg text-on-surface tracking-tight" data-design-text-token="title-lg">PopDrop</span>
+      </a>
+
+      <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+        <div role="tablist" aria-label="PopDrop workspace modes" class="inline-flex items-center gap-1 p-1.5 rounded-full bg-surface-muted/90 backdrop-blur-md border border-outline-subtle shadow-sm">
+          <button role="tab" aria-selected="true" tabindex="0" class="px-5 py-2 rounded-full bg-surface-card text-on-surface shadow-sm transition-colors duration-state-change">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Drop Zone</span>
+          </button>
+          <button role="tab" aria-selected="false" tabindex="-1" class="px-5 py-2 rounded-full text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Quick Recipes</span>
+          </button>
+          <button role="tab" aria-selected="false" tabindex="-1" class="px-5 py-2 rounded-full text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">History Shelf</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm">
+        <div class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-card/80 border border-outline-subtle">
+          <kbd class="font-mono text-mono-sm text-on-surface-muted bg-surface-muted px-2 py-0.5 rounded-sm" data-design-text-token="mono-sm">Ctrl+V</kbd>
+          <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Paste</span>
+          <span class="text-outline" aria-hidden="true">•</span>
+          <kbd class="font-mono text-mono-sm text-on-surface-muted bg-surface-muted px-2 py-0.5 rounded-sm" data-design-text-token="mono-sm">Ctrl+Space</kbd>
+          <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Wheel</span>
+        </div>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle theme" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-card text-on-surface border border-outline-subtle shadow-sm hover:bg-surface-muted active:scale-95 transition-transform duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">light_mode</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Centerpiece: Dropped Photo + Hovering Radial Action Wheel -->
+    <main class="relative z-10 flex-1 flex flex-col items-center justify-center w-full max-w-5xl mx-auto px-gutter-xl py-gutter-md">
+
+      <!-- Active File Pill Header -->
+      <div class="mb-gutter-lg inline-flex items-center gap-3 px-4 py-2 rounded-full bg-surface-card/90 backdrop-blur-md border border-coral-tangerine/40 shadow-sm">
+        <span class="w-2.5 h-2.5 rounded-full bg-coral-tangerine" aria-hidden="true"></span>
+        <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">baku-sunset.heic</span>
+        <span class="font-mono text-mono-sm text-on-coral-tint bg-coral-tint px-2.5 py-0.5 rounded-full tabular-nums" data-design-text-token="mono-sm">8.4 MB</span>
+        <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums" data-design-text-token="mono-sm">4032 × 2268</span>
+      </div>
+
+      <!-- Dropped Photo Backdrop with Translucent Radial Wheel Hovering Over It -->
+      <div class="relative w-full max-w-4xl rounded-xl bg-surface-card/70 backdrop-blur-md border border-outline-subtle p-6 shadow-[0_20px_56px_-12px_rgba(17,24,39,0.12)] flex items-center justify-center">
+        <!-- Softened Dropped Photo Backdrop -->
+        <div class="relative w-full h-[460px] rounded-lg overflow-hidden border border-outline-subtle">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBp6E63t0nYTxlJs3g1ZQb9_lx-PUI94SB1FNWGi1dazWE4AuUodHF2uY5I-B1M9E47RJ4igceTl55IwlUs8TplOyZ0LbX7y-k5Z6ko9nV8hVQ5Vgyj4XpXymjtKQopciQVBbV7XRmCYDPWk7uDx_w2Uho_qX0KVxUWpYPsXndB62TwKGZv6ps9dSYAup0JZLaOvSuOBEGG7g3aJeUERVhZ_CDKrdYGWExBqQDe405gosfSrw" alt="Dropped photo baku-sunset.heic" class="w-full h-full object-cover opacity-35 blur-[2px] scale-105">
+          <div class="absolute inset-0 bg-surface/55 backdrop-blur-sm"></div>
+        </div>
+
+        <!-- Translucent Radial Action Wheel (Centered Overlay) -->
+        <div class="absolute inset-0 flex items-center justify-center">
+          <div class="relative w-[420px] h-[420px] flex items-center justify-center">
+
+            <!-- Precision 6-Slice Translucent Wheel SVG Ring -->
+            <svg viewBox="0 0 420 420" class="w-full h-full drop-shadow-[0_20px_48px_rgba(17,24,39,0.14)]" aria-hidden="true">
+              <!-- Slice 1: Top (Convert) - Coral Tangerine -->
+              <path d="M 210 210 L 122 58 A 175 175 0 0 1 298 58 Z" fill="#FFF0EC" fill-opacity="0.97" stroke="#FF6B4A" stroke-width="1.5"></path>
+              <!-- Slice 2: Top-Right (AI Remove BG) - Electric Violet -->
+              <path d="M 210 210 L 298 58 A 175 175 0 0 1 385 210 Z" fill="#F3EFFE" fill-opacity="0.97" stroke="#8B5CF6" stroke-width="1.5"></path>
+              <!-- Slice 3: Bottom-Right (Compress - ACTIVE HOVERED) - Mint Green -->
+              <g transform="translate(8, 5) scale(1.03)" style="transform-origin: 210px 210px;">
+                <path d="M 210 210 L 385 210 A 175 175 0 0 1 298 362 Z" fill="#D1FAE5" fill-opacity="0.98" stroke="#047857" stroke-width="2.5"></path>
+              </g>
+              <!-- Slice 4: Bottom (Smart Crop) - Sky Cobalt -->
+              <path d="M 210 210 L 298 362 A 175 175 0 0 1 122 362 Z" fill="#F0F9FF" fill-opacity="0.97" stroke="#0EA5E9" stroke-width="1.5"></path>
+              <!-- Slice 5: Bottom-Left (OCR Text) - Sunny Amber -->
+              <path d="M 210 210 L 122 362 A 175 175 0 0 1 35 210 Z" fill="#FFFBEB" fill-opacity="0.97" stroke="#F59E0B" stroke-width="1.5"></path>
+              <!-- Slice 6: Top-Left (Strip EXIF) - Neutral Frosted -->
+              <path d="M 210 210 L 35 210 A 175 175 0 0 1 122 58 Z" fill="#FFFFFF" fill-opacity="0.97" stroke="#CBD5E1" stroke-width="1.5"></path>
+            </svg>
+
+            <!-- Slice 1 Label: Top - Convert (JPG / WebP / PNG) -->
+            <button type="button" class="absolute top-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 text-center group focus-visible:outline-none">
+              <span class="material-symbols-outlined text-title-lg text-on-coral-tint" aria-hidden="true">transform</span>
+              <span class="font-label text-label-md text-on-coral-tint" data-design-text-token="label-md">Convert</span>
+              <span class="font-mono text-mono-sm text-on-coral-tint/80" data-design-text-token="mono-sm">JPG / WebP / PNG</span>
+            </button>
+
+            <!-- Slice 2 Label: Top-Right - AI Remove BG -->
+            <button type="button" class="absolute top-24 right-7 flex flex-col items-center gap-0.5 text-center focus-visible:outline-none">
+              <span class="material-symbols-outlined text-title-lg text-on-violet-tint" aria-hidden="true">auto_fix_high</span>
+              <span class="font-label text-label-md text-on-violet-tint" data-design-text-token="label-md">AI Remove BG</span>
+            </button>
+
+            <!-- Slice 3 Label: Bottom-Right - Compress (ACTIVE) -->
+            <button type="button" class="absolute bottom-24 right-8 flex flex-col items-center gap-0.5 text-center focus-visible:outline-none">
+              <span class="material-symbols-outlined text-title-lg text-on-success-tint" aria-hidden="true">compress</span>
+              <span class="font-label text-label-lg text-on-success-tint" data-design-text-token="label-lg">Compress</span>
+            </button>
+
+            <!-- Slice 4 Label: Bottom - Smart Crop -->
+            <button type="button" class="absolute bottom-7 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 text-center focus-visible:outline-none">
+              <span class="material-symbols-outlined text-title-lg text-on-cobalt-tint" aria-hidden="true">crop</span>
+              <span class="font-label text-label-md text-on-cobalt-tint" data-design-text-token="label-md">Smart Crop</span>
+            </button>
+
+            <!-- Slice 5 Label: Bottom-Left - OCR Text -->
+            <button type="button" class="absolute bottom-24 left-8 flex flex-col items-center gap-0.5 text-center px-2 py-1 rounded-full bg-amber-tint focus-visible:outline-none">
+              <span class="material-symbols-outlined text-title-lg text-on-amber-tint" aria-hidden="true">document_scanner</span>
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">OCR Text</span>
+            </button>
+
+            <!-- Slice 6 Label: Top-Left - Strip EXIF -->
+            <button type="button" class="absolute top-24 left-8 flex flex-col items-center gap-0.5 text-center focus-visible:outline-none">
+              <span class="material-symbols-outlined text-title-lg text-on-surface" aria-hidden="true">shield</span>
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Strip EXIF</span>
+            </button>
+
+            <!-- Central File Thumbnail Hub -->
+            <div class="relative z-10 w-28 h-28 rounded-full p-1.5 bg-surface-card border-2 border-coral-tangerine shadow-[0_12px_32px_rgba(17,24,39,0.16)] flex items-center justify-center">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBp6E63t0nYTxlJs3g1ZQb9_lx-PUI94SB1FNWGi1dazWE4AuUodHF2uY5I-B1M9E47RJ4igceTl55IwlUs8TplOyZ0LbX7y-k5Z6ko9nV8hVQ5Vgyj4XpXymjtKQopciQVBbV7XRmCYDPWk7uDx_w2Uho_qX0KVxUWpYPsXndB62TwKGZv6ps9dSYAup0JZLaOvSuOBEGG7g3aJeUERVhZ_CDKrdYGWExBqQDe405gosfSrw" alt="baku-sunset.heic thumbnail" class="w-full h-full object-cover rounded-full">
+            </div>
+
+            <!-- Floating Live Size Reduction Pill (Expanded from Hovered Compress Slice) -->
+            <div class="absolute -right-44 bottom-20 z-20 flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-surface-card/95 backdrop-blur-md border border-mint-green shadow-[0_12px_32px_-6px_rgba(16,185,129,0.28)]">
+              <span class="w-2.5 h-2.5 rounded-full bg-mint-green" aria-hidden="true"></span>
+              <span class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">8.4 MB → 1.9 MB</span>
+              <span class="font-mono text-mono-sm text-on-success-tint bg-success-tint px-2.5 py-0.5 rounded-full tabular-nums" data-design-text-token="mono-sm">-77%</span>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Quick Recipes Bar -->
+    <footer class="relative z-10 w-full max-w-6xl mx-auto px-gutter-xl pb-gutter-xl pt-gutter-sm">
+      <div class="flex flex-col md:flex-row items-center justify-between gap-gutter-md bg-surface-card/80 backdrop-blur-md border border-outline-subtle rounded-xl px-gutter-lg py-gutter-md shadow-sm">
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="material-symbols-outlined text-title-lg text-primary" aria-hidden="true">bolt</span>
+          <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Quick Recipes</span>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center md:justify-end gap-2.5">
+          <div role="button" tabindex="0" class="bg-surface-card border border-outline-subtle rounded-full px-4 py-2 shadow-sm flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-coral-tangerine" aria-hidden="true"></span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Social Ready:</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Remove BG + WebP</span>
+          </div>
+          <div role="button" tabindex="0" class="bg-surface-card border border-outline-subtle rounded-full px-4 py-2 shadow-sm flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-mint-green" aria-hidden="true"></span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Podcast Clean:</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Trim + MP3</span>
+          </div>
+          <div role="button" tabindex="0" class="bg-surface-card border border-outline-subtle rounded-full px-4 py-2 shadow-sm flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-sunny-amber" aria-hidden="true"></span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Privacy Strip:</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Wipe GPS + JPG</span>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+
+
+</body></html>

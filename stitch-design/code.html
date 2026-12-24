@@ -1,0 +1,280 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PopDrop — Main Home &amp; Drop Canvas</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#F8F9FC',
+        'on-surface': '#111827',
+        'on-surface-variant': '#475569',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#111827',
+        'surface-muted': '#EEF1F8',
+        'on-surface-muted': '#334155',
+        'outline': '#CBD5E1',
+        'outline-subtle': '#E2E8F0',
+        'primary': '#C93B1B',
+        'on-primary': '#FFFFFF',
+        'secondary': '#6D28D9',
+        'on-secondary': '#FFFFFF',
+        'coral-tangerine': '#FF6B4A',
+        'coral-tint': '#FFF0EC',
+        'on-coral-tint': '#8C1900',
+        'electric-violet': '#8B5CF6',
+        'violet-tint': '#F3EFFE',
+        'on-violet-tint': '#4C1D95',
+        'mint-green': '#10B981',
+        'mint-tint': '#ECFDF5',
+        'on-mint-tint': '#065F46',
+        'sunny-amber': '#F59E0B',
+        'amber-tint': '#FFFBEB',
+        'on-amber-tint': '#92400E',
+        'sky-cobalt': '#0EA5E9',
+        'cobalt-tint': '#F0F9FF',
+        'on-cobalt-tint': '#075985',
+        'success': '#047857',
+        'on-success': '#FFFFFF',
+        'success-tint': '#D1FAE5',
+        'on-success-tint': '#065F46',
+        'error': '#DC2626',
+        'on-error': '#FFFFFF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        '2xl': '32px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.02em', fontWeight: '800' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.02em', fontWeight: '800' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.015em', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.01em', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.005em', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0em', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.01em', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.02em', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0em', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.01em', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;family=Source+Code+Pro:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-coral-tint selection:text-on-coral-tint">
+
+  <div class="relative min-h-[1024px] flex flex-col justify-between overflow-x-hidden" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Ambient Neo-Pop Soft Color Washes -->
+    <div class="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+      <div class="absolute -top-32 left-1/4 w-96 h-96 rounded-full bg-coral-tint opacity-70 blur-3xl"></div>
+      <div class="absolute top-1/3 -right-24 w-80 h-80 rounded-full bg-violet-tint opacity-70 blur-3xl"></div>
+      <div class="absolute -bottom-24 left-1/3 w-96 h-96 rounded-full bg-cobalt-tint opacity-60 blur-3xl"></div>
+    </div>
+
+    <!-- Minimalist Top Bar (Shared Shell) -->
+    <header class="relative z-10 w-full max-w-6xl mx-auto px-gutter-xl pt-gutter-lg pb-gutter-md flex items-center justify-between gap-gutter-md">
+      <!-- App Logo -->
+      <a href="#" class="inline-flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full pr-2">
+        <span class="w-10 h-10 rounded-md bg-coral-tangerine text-on-primary flex items-center justify-center shadow-sm">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke="#FFFFFF" stroke-width="2.2"></circle>
+            <circle cx="12" cy="12" r="3.5" fill="#FFFFFF"></circle>
+            <path d="M12 3V7M21 12H17M12 21V17M3 12H7" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"></path>
+          </svg>
+        </span>
+        <span class="font-headline text-title-lg text-on-surface tracking-tight" data-design-text-token="title-lg">PopDrop</span>
+      </a>
+
+      <!-- Segmented Mode Switcher -->
+      <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+        <div role="tablist" aria-label="PopDrop workspace modes" class="inline-flex items-center gap-1 p-1.5 rounded-full bg-surface-muted/90 backdrop-blur-md border border-outline-subtle shadow-sm">
+          <button role="tab" id="tab-drop-zone" aria-selected="true" tabindex="0" class="px-5 py-2 rounded-full bg-surface-card text-on-surface shadow-sm transition-colors duration-state-change">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Drop Zone</span>
+          </button>
+          <button role="tab" id="tab-quick-recipes" aria-selected="false" tabindex="-1" class="px-5 py-2 rounded-full text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">Quick Recipes</span>
+          </button>
+          <button role="tab" id="tab-history-shelf" aria-selected="false" tabindex="-1" class="px-5 py-2 rounded-full text-on-surface-variant hover:text-on-surface transition-colors duration-state-change">
+            <span class="font-label text-label-lg" data-design-text-token="label-lg">History Shelf</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Keyboard Shortcut Hints & Theme Toggle -->
+      <div class="flex items-center gap-gutter-sm">
+        <div class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-card/80 border border-outline-subtle">
+          <kbd class="font-mono text-mono-sm text-on-surface-muted bg-surface-muted px-2 py-0.5 rounded-sm" data-design-text-token="mono-sm">Ctrl+V</kbd>
+          <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Paste</span>
+          <span class="text-outline" aria-hidden="true">•</span>
+          <kbd class="font-mono text-mono-sm text-on-surface-muted bg-surface-muted px-2 py-0.5 rounded-sm" data-design-text-token="mono-sm">Ctrl+Space</kbd>
+          <span class="font-label text-label-sm text-on-surface-variant" data-design-text-token="label-sm">Wheel</span>
+        </div>
+
+        <!-- COMPONENT: button-icon -->
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle theme" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-card text-on-surface border border-outline-subtle shadow-sm hover:bg-surface-muted active:scale-95 transition-transform duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">light_mode</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Centerpiece Drop Zone -->
+    <main class="relative z-10 flex-1 flex items-center justify-center w-full max-w-5xl mx-auto px-gutter-xl py-gutter-lg">
+      <div class="relative w-full">
+
+        <!-- Playful Floating Color-Coded Media Badges -->
+        <div class="flex flex-wrap items-center justify-center gap-3 mb-gutter-lg">
+          <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-coral-tint text-on-coral-tint border border-coral-tangerine/30 shadow-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-coral-tangerine" aria-hidden="true"></span>
+            <span class="font-mono text-mono-sm" data-design-text-token="mono-sm">IMG • HEIC / WEBP</span>
+          </span>
+          <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-violet-tint text-on-violet-tint border border-electric-violet/30 shadow-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-electric-violet" aria-hidden="true"></span>
+            <span class="font-mono text-mono-sm" data-design-text-token="mono-sm">VIDEO • MP4 / MOV</span>
+          </span>
+          <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-mint-tint text-on-mint-tint border border-mint-green/30 shadow-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-mint-green" aria-hidden="true"></span>
+            <span class="font-mono text-mono-sm" data-design-text-token="mono-sm">AUDIO • MP3 / WAV</span>
+          </span>
+          <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-tint text-on-amber-tint border border-sunny-amber/30 shadow-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-sunny-amber" aria-hidden="true"></span>
+            <span class="font-mono text-mono-sm" data-design-text-token="mono-sm">DOCS • PDF / OCR</span>
+          </span>
+          <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cobalt-tint text-on-cobalt-tint border border-sky-cobalt/30 shadow-sm">
+            <span class="w-2.5 h-2.5 rounded-full bg-sky-cobalt" aria-hidden="true"></span>
+            <span class="font-mono text-mono-sm" data-design-text-token="mono-sm">LINKS • REEL / QR</span>
+          </span>
+        </div>
+
+        <!-- Frosted Glass Drop Canvas Card -->
+        <section aria-label="Interactive file drop zone" class="bg-surface-card/85 backdrop-blur-md border-2 border-dashed border-outline rounded-xl p-10 md:p-12 shadow-[0_20px_48px_-12px_rgba(17,24,39,0.08)] flex flex-col items-center text-center gap-gutter-lg">
+          <!-- Tactile Drop Target Icon -->
+          <div class="w-20 h-20 rounded-xl bg-coral-tint border border-coral-tangerine/30 flex items-center justify-center shadow-sm">
+            <span class="material-symbols-outlined text-display-lg text-primary" aria-hidden="true">cloud_upload</span>
+          </div>
+
+          <div class="max-w-lg flex flex-col gap-gutter-sm">
+            <h1 class="font-display text-display-lg-mobile md:text-display-lg text-on-surface text-balance" data-design-text-token="display-lg">
+              Drop anything to pop it open
+            </h1>
+            <p class="font-body text-body-lg text-on-surface-variant text-pretty" data-design-text-token="body-lg">
+              Convert, compress, remove backgrounds, trim clips, or strip EXIF in one radial flick.
+            </p>
+          </div>
+
+          <!-- Primary Pill Action -->
+          <div class="flex flex-wrap items-center justify-center gap-gutter-md">
+            <!-- COMPONENT: button-with-icon -->
+            <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-full bg-primary text-on-primary shadow-md hover:opacity-90 active:scale-95 transition-transform duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">content_paste</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Paste Link or File (Ctrl+V)</span>
+            </button>
+          </div>
+
+          <!-- URL Input Bar for Web Media / Reel Downloads & QR Scanning -->
+          <form class="w-full max-w-xl mt-2" onsubmit="return false;">
+            <label for="media-url-input" class="sr-only">Paste a URL for web media download or QR scan</label>
+            <div class="flex items-center gap-2 p-1.5 pl-4 rounded-full bg-surface border border-outline-subtle shadow-sm focus-within:border-sky-cobalt focus-within:ring-2 focus-within:ring-sky-cobalt/20">
+              <span class="material-symbols-outlined text-title-lg text-sky-cobalt" aria-hidden="true">link</span>
+              <input id="media-url-input" type="url" placeholder="Paste Reel, YouTube, or image URL to grab or scan QR..." class="flex-1 bg-transparent border-none text-body-md text-on-surface placeholder:text-on-surface-variant focus:ring-0 p-0">
+              <button type="button" aria-label="Scan QR code" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-cobalt-tint text-on-cobalt-tint hover:opacity-85 transition-opacity">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">qr_code_scanner</span>
+              </button>
+              <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-surface-card border border-outline-subtle text-on-surface hover:bg-surface-muted transition-colors">
+                <span class="font-label text-label-md" data-design-text-token="label-md">Grab</span>
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </main>
+
+    <!-- Bottom Quick Recipes Horizontal Pill Bar -->
+    <footer class="relative z-10 w-full max-w-6xl mx-auto px-gutter-xl pb-gutter-xl pt-gutter-sm">
+      <div class="flex flex-col md:flex-row items-center justify-between gap-gutter-md bg-surface-card/80 backdrop-blur-md border border-outline-subtle rounded-xl px-gutter-lg py-gutter-md shadow-sm">
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="material-symbols-outlined text-title-lg text-primary" aria-hidden="true">bolt</span>
+          <span class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Quick Recipes</span>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center md:justify-end gap-2.5">
+          <!-- COMPONENT: card-interactive-2 -->
+          <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="bg-surface-card border border-outline-subtle rounded-full px-4 py-2 shadow-sm hover:border-coral-tangerine transition-colors duration-state-change cursor-pointer flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <span class="w-2.5 h-2.5 rounded-full bg-coral-tangerine" aria-hidden="true"></span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Social Ready:</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Remove BG + WebP</span>
+          </div>
+
+          <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="bg-surface-card border border-outline-subtle rounded-full px-4 py-2 shadow-sm hover:border-mint-green transition-colors duration-state-change cursor-pointer flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mint-green">
+            <span class="w-2.5 h-2.5 rounded-full bg-mint-green" aria-hidden="true"></span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Podcast Clean:</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Trim + MP3</span>
+          </div>
+
+          <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="bg-surface-card border border-outline-subtle rounded-full px-4 py-2 shadow-sm hover:border-sunny-amber transition-colors duration-state-change cursor-pointer flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sunny-amber">
+            <span class="w-2.5 h-2.5 rounded-full bg-sunny-amber" aria-hidden="true"></span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Privacy Strip:</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" data-design-text-token="mono-sm">Wipe GPS + JPG</span>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+
+
+</body></html>
