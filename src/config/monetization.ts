@@ -1,9 +1,9 @@
 export const MONETIZATION_CONFIG = {
   proPriceLabel: '$10 Lifetime',
-  checkoutUrl: 'https://popdrop.lemonsqueezy.com/checkout/buy/popdrop-pro',
-  tipUrl: 'https://buymeacoffee.com/popdrop',
-  enableProGate: true,
-  enableTipButton: true,
+  checkoutUrl: '',
+  tipUrl: '',
+  enableProGate: false,
+  enableTipButton: false,
   enableSponsorSlot: true,
   freeLimits: {
     maxBatchFiles: 3,
@@ -11,13 +11,13 @@ export const MONETIZATION_CONFIG = {
   },
   sponsor: {
     badge: 'Sponsor',
-    text: 'Advertise here • 100% privacy-first audience',
-    url: 'mailto:sponsors@popdrop.app?subject=PopDrop%20Sponsorship',
+    text: 'Advertise here \u2022 100% privacy-first audience',
+    url: 'mailto:hasanovugur100@gmail.com?subject=PopDrop%20Sponsorship',
   },
 } as const;
 
 const LICENSE_STORAGE_KEY = 'popdrop-pro-license';
-export const DEMO_PRO_KEY = 'POPDROP-PRO-DEMO';
+export const DEMO_PRO_KEY = '';
 
 export interface ProLicenseState {
   active: boolean;
@@ -31,7 +31,7 @@ export function getStoredProLicense(): ProLicenseState | null {
     const raw = localStorage.getItem(LICENSE_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ProLicenseState;
-    return parsed?.active ? parsed : null;
+    return parsed?.active && parsed.mode === 'lemonsqueezy' ? parsed : null;
   } catch {
     return null;
   }
@@ -53,17 +53,6 @@ export async function activateProLicense(rawKey: string): Promise<{
   const key = rawKey.trim().toUpperCase();
   if (!key) {
     return { ok: false, error: 'Please enter a license key.' };
-  }
-
-  if (key === DEMO_PRO_KEY) {
-    const license: ProLicenseState = {
-      active: true,
-      key,
-      activatedAt: Date.now(),
-      mode: 'demo',
-    };
-    localStorage.setItem(LICENSE_STORAGE_KEY, JSON.stringify(license));
-    return { ok: true, license };
   }
 
   try {
@@ -96,7 +85,7 @@ export async function activateProLicense(rawKey: string): Promise<{
   } catch {
     return {
       ok: false,
-      error: 'Could not reach Lemon Squeezy activation server. Try POPDROP-PRO-DEMO for local testing.',
+      error: 'Could not reach the license activation server. Please try again.',
     };
   }
 }

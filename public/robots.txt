@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://popdrop.app/sitemap.xml
+Sitemap: https://popdrop-phi.vercel.app/sitemap.xml

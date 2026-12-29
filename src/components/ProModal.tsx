@@ -114,7 +114,7 @@ export const ProModal: React.FC<ProModalProps> = ({
         <div className="rounded-lg bg-success-tint/80 border border-mint-green/40 p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <span className="font-title text-title-md text-on-success-tint">
-              Pro Unlocked ({license.mode === 'demo' ? 'Demo' : 'Licensed'})
+              Pro Unlocked (Licensed)
             </span>
             <span className="font-mono text-mono-sm text-on-success-tint">{license.key}</span>
           </div>
@@ -140,7 +140,7 @@ export const ProModal: React.FC<ProModalProps> = ({
             type="text"
             value={keyInput}
             onChange={(e) => setKeyInput(e.target.value)}
-            placeholder="Enter license key (or POPDROP-PRO-DEMO)"
+            placeholder="Enter license key"
             aria-label="PopDrop Pro license key"
             className="w-full rounded-full bg-surface border border-outline-subtle px-4 py-2.5 font-mono text-mono-sm text-on-surface"
           />
