@@ -5,8 +5,13 @@ import { transcodeOrTrimMedia } from '../engines/mediaEngine';
 export async function runRecipeOnFile(
   file: PopFile,
   recipe: Recipe,
-  onProgress?: (label: string, pct: number) => void
+  onProgress?: (label: string, pct: number) => void,
+  options?: { signal?: AbortSignal }
 ): Promise<ProcessedResult> {
+  const signal = options?.signal;
+  const checkAbort = () => {
+    if (signal?.aborted) throw new DOMException('Recipe cancelled', 'AbortError');
+  };
   let currentBlob = file.blob;
   let currentFormat = file.name.split('.').pop()?.toLowerCase() || 'bin';
   let currentCategory = file.category;
@@ -17,6 +22,7 @@ export async function runRecipeOnFile(
   const total = recipe.steps.length;
 
   for (let i = 0; i < total; i++) {
+    checkAbort();
     const step = recipe.steps[i];
     if (onProgress) onProgress(step.label, Math.round((i / total) * 100));
 
@@ -95,6 +101,7 @@ export async function runRecipeOnFile(
         currentBlob = await transcodeOrTrimMedia(currentBlob, file.name, {
           format: 'wav',
           voiceClean: true,
+          signal,
         });
         currentFormat = 'wav';
         currentCategory = 'audio';
@@ -104,6 +111,7 @@ export async function runRecipeOnFile(
       case 'convert-mp3': {
         currentBlob = await transcodeOrTrimMedia(currentBlob, `temp.${currentFormat}`, {
           format: 'mp3',
+          signal,
         });
         currentFormat = 'mp3';
         currentCategory = 'audio';
@@ -113,6 +121,7 @@ export async function runRecipeOnFile(
       case 'convert-wav': {
         currentBlob = await transcodeOrTrimMedia(currentBlob, `temp.${currentFormat}`, {
           format: 'wav',
+          signal,
         });
         currentFormat = 'wav';
         currentCategory = 'audio';

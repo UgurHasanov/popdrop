@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   CATEGORY_THEME,
   type PopFile,
@@ -13,6 +13,7 @@ import {
   removeBackgroundAI,
   renderImageToCanvas,
   runOCR,
+  targetSizeCompress,
   type AnnotationItem,
   type CropRect,
   type ImageFormat,
@@ -30,11 +31,27 @@ import {
   imagesToPdf,
   inspectPdf,
   pdfToImages,
+  pdfToMarkdown,
   splitPdfByRange,
+  stripPdfMetadata,
   textOrMarkdownToPdf,
   unlockPdfWithPassword,
   type PdfInspection,
+  type PdfToImagesOptions,
 } from '../engines/pdfEngine';
+import { decodeHeicViaHelper, getCachedHelperHealth } from '../services/engineAdapter';
+import type { MediaAdvancedOptions } from './MediaOptionsPanel';
+import type { PopJob } from './JobQueueDrawer';
+
+const ImageAnnotationEditor = lazy(() =>
+  import('./ImageAnnotationEditor').then((m) => ({ default: m.ImageAnnotationEditor }))
+);
+const MediaOptionsPanel = lazy(() =>
+  import('./MediaOptionsPanel').then((m) => ({ default: m.MediaOptionsPanel }))
+);
+const PdfOptionsPanel = lazy(() =>
+  import('./PdfOptionsPanel').then((m) => ({ default: m.PdfOptionsPanel }))
+);
 import {
   csvToJson,
   decodeBase64Utf8,
@@ -65,7 +82,9 @@ import {
   Model3dEditorCard,
   OfficeEditorCard,
 } from './UniversalCards';
-import { DocEditorModal } from './DocEditorModal';
+const DocEditorModal = lazy(() =>
+  import('./DocEditorModal').then((m) => ({ default: m.DocEditorModal }))
+);
 import { executeMultiHopRoute } from '../engines/routerEngine';
 import {
   type TranscribeProgressInfo,
@@ -94,7 +113,11 @@ interface QuickEditorProps {
   onRequirePro: (reason: string) => void;
   onResultReady: (res: ProcessedResult) => void;
   onProcessingChange: (busy: boolean, text?: string) => void;
+  onRegisterJob?: (job: PopJob) => void;
+  onUpdateJob?: (id: string, patch: Partial<PopJob>) => void;
+  onDismissJob?: (id: string) => void;
   onOpenWheel: () => void;
+  onOpenHelperSetup?: (reason?: string) => void;
   onPinToShelf: () => void;
 }
 
@@ -110,11 +133,32 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
   onRequirePro,
   onResultReady,
   onProcessingChange,
+  onRegisterJob,
+  onUpdateJob,
+  onDismissJob,
   onOpenWheel,
+  onOpenHelperSetup,
   onPinToShelf,
 }) => {
   const [aiProgress, setAiProgress] = useState<{ label: string; pct: number | null } | null>(null);
   const [showResizePanel, setShowResizePanel] = useState(false);
+  const [annotationStudioOpen, setAnnotationStudioOpen] = useState(false);
+  const [straightenDeg, setStraightenDeg] = useState(0);
+  const [targetSizeKb, setTargetSizeKb] = useState('');
+  const [imgPdfSize, setImgPdfSize] = useState<'fit' | 'a4' | 'letter'>('fit');
+  const [imgPdfOrient, setImgPdfOrient] = useState<'auto' | 'portrait' | 'landscape'>('auto');
+  const [imgPdfMargin, setImgPdfMargin] = useState<number>(0);
+  const [mediaAdv, setMediaAdv] = useState<MediaAdvancedOptions>({
+    bitrate: '',
+    sampleRate: 0,
+    channels: 0,
+    gifFps: 12,
+    gifWidth: 480,
+    gifLoop: 0,
+    gifPalette: true,
+    useGpu: true,
+  });
+  const mediaAbortRef = useRef<AbortController | null>(null);
   const theme = CATEGORY_THEME[file.category];
 
   // --- Shared Split Slider State ---
@@ -195,6 +239,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
   useEffect(() => {
     setWorkingBlob(file.blob);
     setRotateDeg(0);
+    setStraightenDeg(0);
     setFlipH(false);
     setFlipV(false);
     setCropRect({ x: 0, y: 0, w: 1, h: 1 });
@@ -292,6 +337,8 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
       handleDataAction('md-html');
     } else if (initialTool === 'pdf-to-docx') {
       handlePdfToDocx();
+    } else if (initialTool === 'pdf-to-images') {
+      handlePdfToImages();
     } else if (initialTool === 'tabular-xlsx') {
       handleTabularToXlsx();
     } else if (initialTool === 'tabular-sqlite') {
@@ -310,6 +357,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
 
   const hasActiveImageEdits =
     rotateDeg !== 0 ||
+    Math.abs(straightenDeg) > 0.1 ||
     flipH ||
     flipV ||
     vignette > 0 ||
@@ -343,6 +391,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
           {
             format: imgFormat,
             rotateDeg,
+            straightenDeg,
             flipH,
             flipV,
             crop: cropRect,
@@ -381,6 +430,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
     hasActiveImageEdits,
     imgFormat,
     rotateDeg,
+    straightenDeg,
     flipH,
     flipV,
     cropRect,
@@ -399,6 +449,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
     return () => {
       if (livePreviewUrlRef.current) URL.revokeObjectURL(livePreviewUrlRef.current);
       transcribeAbortRef.current?.abort();
+      mediaAbortRef.current?.abort();
     };
   }, []);
 
@@ -490,6 +541,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
     format: override?.format ?? imgFormat,
     quality: override?.quality ?? quality / 100,
     rotateDeg,
+    straightenDeg,
     flipH,
     flipV,
     crop: cropRect,
@@ -520,6 +572,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
     setPrivacyBoxes([]);
     setAnnotations([]);
     setRotateDeg(0);
+    setStraightenDeg(0);
     setFlipH(false);
     setFlipV(false);
     setCropRect({ x: 0, y: 0, w: 1, h: 1 });
@@ -532,7 +585,11 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
     onProcessingChange(true, 'Baking effects & exporting PDF...');
     try {
       const composite = await processImage(workingBlob, buildCurrentImageOptions({ format: 'png', quality: 1 }));
-      const pdfBlob = await imagesToPdf([composite.blob]);
+      const pdfBlob = await imagesToPdf([composite.blob], {
+        pageSize: imgPdfSize,
+        orientation: imgPdfOrient,
+        marginPt: imgPdfMargin,
+      });
       const base = file.name.replace(/\.[^/.]+$/, '');
       onResultReady({
         id: crypto.randomUUID(),
@@ -545,11 +602,84 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
         outputBlob: pdfBlob,
         outputUrl: URL.createObjectURL(pdfBlob),
         category: 'pdf',
-        summary: hasActiveImageEdits ? 'Edited Image → PDF (effects baked in)' : 'Image → PDF',
+        summary: `Image → PDF (${imgPdfSize.toUpperCase()}${hasActiveImageEdits ? ' • effects baked' : ''})`,
         createdAt: Date.now(),
       });
     } catch (err) {
       setStatusError(`Image to PDF error: ${String(err)}`);
+    } finally {
+      onProcessingChange(false);
+    }
+  };
+
+  const handleDecodeHeicViaHelper = async () => {
+    setStatusError(null);
+    const ctrl = new AbortController();
+    const jobId = `heic-${Date.now()}`;
+    onRegisterJob?.({
+      id: jobId,
+      title: `HEIC Decode • ${file.name}`,
+      stage: 'Decoding via local ffmpeg helper...',
+      status: 'running',
+      progress: 35,
+      startedAt: Date.now(),
+      originalSize: file.size,
+      engineLabel: 'Local Helper',
+      onCancel: () => ctrl.abort(),
+    });
+    onProcessingChange(true, 'Decoding HEIC via Local Helper...');
+    try {
+      const decoded = await decodeHeicViaHelper(file.blob, file.name, 'png', ctrl.signal);
+      setWorkingBlob(decoded);
+      setPreferImagePreview(true);
+      onDismissJob?.(jobId);
+      handleApplyImage({ format: imgFormat, quality: quality / 100 }, 'HEIC decoded via Local Helper');
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        onUpdateJob?.(jobId, { status: 'cancelled', stage: 'Cancelled', endedAt: Date.now() });
+      } else {
+        onUpdateJob?.(jobId, { status: 'failed', stage: 'Failed', error: String(err), endedAt: Date.now() });
+        setStatusError(`HEIC decode failed: ${String(err)}`);
+      }
+    } finally {
+      onProcessingChange(false);
+    }
+  };
+
+  const handleApplyTargetSize = async () => {
+    const kb = Number(targetSizeKb);
+    if (!Number.isFinite(kb) || kb < 5) {
+      setStatusError('Enter a target size of at least 5 KB.');
+      return;
+    }
+    const fmt: 'jpg' | 'webp' | 'avif' =
+      imgFormat === 'jpg' || imgFormat === 'avif' ? imgFormat : 'webp';
+    setStatusError(null);
+    setPreferImagePreview(false);
+    onProcessingChange(true, `Compressing toward ${kb} KB (${fmt.toUpperCase()})...`);
+    try {
+      const opts = buildCurrentImageOptions({ format: fmt });
+      const { format: _f, quality: _q, ...baseOpts } = opts;
+      const res = await targetSizeCompress(workingBlob, fmt, kb * 1024, baseOpts);
+      const base = file.name.replace(/\.[^/.]+$/, '');
+      onResultReady({
+        id: crypto.randomUUID(),
+        originalName: file.name,
+        originalSize: file.size,
+        originalUrl: file.url,
+        outputName: `${base}.${fmt}`,
+        outputFormat: fmt.toUpperCase(),
+        outputSize: res.blob.size,
+        outputBlob: res.blob,
+        outputUrl: URL.createObjectURL(res.blob),
+        category: 'image',
+        summary: `Target ${kb} KB • ${fmt.toUpperCase()} @ ${res.qualityUsed}% (EXIF stripped)`,
+        width: res.width,
+        height: res.height,
+        createdAt: Date.now(),
+      });
+    } catch (err) {
+      setStatusError(String(err));
     } finally {
       onProcessingChange(false);
     }
@@ -820,6 +950,21 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
   // --- Media Actions ---
   const handleProcessMedia = async () => {
     setStatusError(null);
+    mediaAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    mediaAbortRef.current = ctrl;
+    const jobId = `media-${Date.now()}`;
+    onRegisterJob?.({
+      id: jobId,
+      title: `${file.name} → ${mediaFormat.toUpperCase()}`,
+      stage: `Exporting ${mediaFormat.toUpperCase()}...`,
+      status: 'running',
+      progress: 8,
+      startedAt: Date.now(),
+      originalSize: file.size,
+      engineLabel: 'Browser',
+      onCancel: () => ctrl.abort(),
+    });
     onProcessingChange(true, `Exporting ${mediaFormat.toUpperCase()}...`);
     try {
       const outBlob = await transcodeOrTrimMedia(file.blob, file.name, {
@@ -831,8 +976,29 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
         muteVideo,
         speed: mediaSpeed,
         audioFade,
-        onProgress: (pct) => onProcessingChange(true, `Processing Media (${pct}%)...`),
+        bitrate: mediaAdv.bitrate || undefined,
+        sampleRate: mediaAdv.sampleRate || undefined,
+        channels: mediaAdv.channels || undefined,
+        maxWidth: mediaFormat === 'gif' ? (sticker512 ? 512 : mediaAdv.gifWidth) : undefined,
+        gifFps: mediaFormat === 'gif' ? mediaAdv.gifFps : undefined,
+        gifLoop: mediaFormat === 'gif' ? mediaAdv.gifLoop : undefined,
+        gifPalette: mediaFormat === 'gif' ? mediaAdv.gifPalette : undefined,
+        useGpu: mediaAdv.useGpu,
+        signal: ctrl.signal,
+        onEngineSelected: (label) =>
+          onUpdateJob?.(jobId, {
+            engineLabel: label.includes('Helper')
+              ? 'Local Helper'
+              : label.includes('Desktop')
+                ? 'Desktop'
+                : 'Browser',
+          }),
+        onProgress: (pct) => {
+          onProcessingChange(true, `Processing Media (${pct}%)...`);
+          onUpdateJob?.(jobId, { stage: `Encoding ${mediaFormat.toUpperCase()}...`, progress: pct });
+        },
       });
+      onDismissJob?.(jobId);
       const base = file.name.replace(/\.[^/.]+$/, '');
       onResultReady({
         id: crypto.randomUUID(),
@@ -844,7 +1010,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
         outputSize: outBlob.size,
         outputBlob: outBlob,
         outputUrl: URL.createObjectURL(outBlob),
-        category: ['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a'].includes(mediaFormat)
+        category: ['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a', 'opus'].includes(mediaFormat)
           ? 'audio'
           : mediaFormat === 'gif'
             ? 'image'
@@ -855,8 +1021,15 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
         createdAt: Date.now(),
       });
     } catch (err) {
-      setStatusError(String(err));
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        onUpdateJob?.(jobId, { status: 'cancelled', stage: 'Cancelled', endedAt: Date.now() });
+        setStatusError('Export cancelled.');
+      } else {
+        onUpdateJob?.(jobId, { status: 'failed', stage: 'Failed', error: String(err), endedAt: Date.now() });
+        setStatusError(String(err));
+      }
     } finally {
+      if (mediaAbortRef.current === ctrl) mediaAbortRef.current = null;
       onProcessingChange(false);
     }
   };
@@ -864,8 +1037,20 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
   const handleTranscribe = async () => {
     setStatusError(null);
     transcribeAbortRef.current?.abort();
-    const controller = new AbortController();
-    transcribeAbortRef.current = controller;
+    const ctrl = new AbortController();
+    transcribeAbortRef.current = ctrl;
+    const jobId = `whisper-${Date.now()}`;
+    onRegisterJob?.({
+      id: jobId,
+      title: `Transcribe • ${file.name}`,
+      stage: 'Preparing audio (16 kHz mono)...',
+      status: 'running',
+      progress: 2,
+      startedAt: Date.now(),
+      originalSize: file.size,
+      engineLabel: 'Browser',
+      onCancel: () => ctrl.abort(),
+    });
 
     let maxPct = 0;
     const updateProgress = (msg: string, info?: TranscribeProgressInfo) => {
@@ -874,6 +1059,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
       const label = info?.label || msg.replace(/\s*\(\d+%\)$/, '');
       setAiProgress({ label, pct: maxPct });
       onProcessingChange(true, `${label} (${maxPct}%)`);
+      onUpdateJob?.(jobId, { stage: label, progress: maxPct });
     };
 
     updateProgress('Preparing audio (16 kHz mono)...', { phase: 'decode', pct: 2, label: 'Preparing audio (16 kHz mono)...' });
@@ -882,17 +1068,19 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
         const res = await executeMultiHopRoute('video-to-srt', file, updateProgress, {
           model: whisperModel,
           language: whisperLang,
-          signal: controller.signal,
+          signal: ctrl.signal,
         });
+        onDismissJob?.(jobId);
         onResultReady(res);
       } else {
         const tx = await transcribeAudioBlob(file.blob, {
           inputName: file.name,
           model: whisperModel,
           language: whisperLang,
-          signal: controller.signal,
+          signal: ctrl.signal,
           onProgress: updateProgress,
         });
+        onDismissJob?.(jobId);
         const base = file.name.replace(/\.[^/.]+$/, '');
         const srtBlob = new Blob([tx.srt], { type: 'text/plain;charset=utf-8' });
         const vttBlob = new Blob([tx.vtt], { type: 'text/vtt;charset=utf-8' });
@@ -920,12 +1108,14 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
+        onUpdateJob?.(jobId, { status: 'cancelled', stage: 'Cancelled', endedAt: Date.now() });
         setStatusError('Transcription cancelled.');
       } else {
+        onUpdateJob?.(jobId, { status: 'failed', stage: 'Failed', error: String(err), endedAt: Date.now() });
         setStatusError(`Transcription error: ${String(err)}`);
       }
     } finally {
-      if (transcribeAbortRef.current === controller) {
+      if (transcribeAbortRef.current === ctrl) {
         transcribeAbortRef.current = null;
       }
       setAiProgress(null);
@@ -1309,11 +1499,13 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
     }
   };
 
-  const handlePdfToImages = async () => {
+  const handlePdfToImages = async (opts?: PdfToImagesOptions) => {
     setStatusError(null);
-    onProcessingChange(true, 'Rendering PDF pages to PNG...');
+    const fmt = opts?.format ?? 'png';
+    const ext = fmt === 'jpeg' ? 'jpg' : fmt;
+    onProcessingChange(true, `Rendering PDF pages to ${ext.toUpperCase()}...`);
     try {
-      const imgs = await pdfToImages(file.blob);
+      const imgs = await pdfToImages(file.blob, opts);
       const base = file.name.replace(/\.[^/.]+$/, '');
       if (imgs.length === 1) {
         onResultReady({
@@ -1321,18 +1513,18 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
           originalName: file.name,
           originalSize: file.size,
           originalUrl: file.url,
-          outputName: `${base}-page-1.png`,
-          outputFormat: 'PNG',
+          outputName: `${base}-page-1.${ext}`,
+          outputFormat: ext.toUpperCase(),
           outputSize: imgs[0].size,
           outputBlob: imgs[0],
           outputUrl: URL.createObjectURL(imgs[0]),
           category: 'image',
-          summary: 'PDF Page 1 → PNG',
+          summary: `PDF Page 1 → ${ext.toUpperCase()}${opts?.dpi ? ` (${opts.dpi} DPI)` : ''}`,
           createdAt: Date.now(),
         });
       } else {
         const zipBlob = await createZipFromFiles(
-          imgs.map((b, i) => ({ name: `${base}-page-${i + 1}.png`, blob: b }))
+          imgs.map((b, i) => ({ name: `${base}-page-${i + 1}.${ext}`, blob: b }))
         );
         onResultReady({
           id: crypto.randomUUID(),
@@ -1345,10 +1537,66 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
           outputBlob: zipBlob,
           outputUrl: URL.createObjectURL(zipBlob),
           category: 'archive',
-          summary: `${imgs.length} PDF Pages → PNG ZIP`,
+          summary: `${imgs.length} PDF Pages → ${ext.toUpperCase()} ZIP${opts?.dpi ? ` (${opts.dpi} DPI)` : ''}`,
           createdAt: Date.now(),
         });
       }
+    } catch (err) {
+      setStatusError(String(err));
+    } finally {
+      onProcessingChange(false);
+    }
+  };
+
+  const handleStripPdfMeta = async () => {
+    setStatusError(null);
+    onProcessingChange(true, 'Stripping PDF metadata...');
+    try {
+      const outBlob = await stripPdfMetadata(file.blob);
+      const base = file.name.replace(/\.[^/.]+$/, '');
+      onResultReady({
+        id: crypto.randomUUID(),
+        originalName: file.name,
+        originalSize: file.size,
+        originalUrl: file.url,
+        outputName: `${base}-clean.pdf`,
+        outputFormat: 'PDF',
+        outputSize: outBlob.size,
+        outputBlob: outBlob,
+        outputUrl: URL.createObjectURL(outBlob),
+        category: 'pdf',
+        summary: 'PDF Metadata Stripped (Title/Author/Creator)',
+        createdAt: Date.now(),
+      });
+    } catch (err) {
+      setStatusError(String(err));
+    } finally {
+      onProcessingChange(false);
+    }
+  };
+
+  const handlePdfToMd = async () => {
+    setStatusError(null);
+    onProcessingChange(true, 'Extracting Markdown from PDF...');
+    try {
+      const md = await pdfToMarkdown(file.blob);
+      const outBlob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const base = file.name.replace(/\.[^/.]+$/, '');
+      onResultReady({
+        id: crypto.randomUUID(),
+        originalName: file.name,
+        originalSize: file.size,
+        originalUrl: file.url,
+        outputName: `${base}.md`,
+        outputFormat: 'MD',
+        outputSize: outBlob.size,
+        outputBlob: outBlob,
+        outputUrl: URL.createObjectURL(outBlob),
+        category: 'data',
+        summary: 'PDF → Markdown (.md)',
+        extractedText: md,
+        createdAt: Date.now(),
+      });
     } catch (err) {
       setStatusError(String(err));
     } finally {
@@ -1558,6 +1806,36 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
 
         return (
         <div className="flex flex-col gap-gutter-md">
+          {/* Graceful HEIC Browser-vs-Helper notice (no GPL/LGPL HEIC WASM bundled) */}
+          {/\.(heic|heif)$/i.test(file.name) && !file.width && workingBlob === file.blob && (
+            <div className="rounded-lg bg-amber-tint/70 border border-sunny-amber/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-on-amber-tint">
+              <span className="font-body text-xs">
+                {getCachedHelperHealth()?.ffmpegAvailable
+                  ? 'Chrome/Windows does not decode HEIC natively. Use your local ffmpeg helper to convert cleanly.'
+                  : 'HEIC decodes natively on Safari/macOS. On Chrome/Windows, run `npm run server` with ffmpeg to decode locally.'}
+              </span>
+              {getCachedHelperHealth()?.ffmpegAvailable ? (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleDecodeHeicViaHelper}
+                  className="px-3 py-1 rounded-full bg-surface-card border border-sunny-amber/40 font-label text-[11px] hover:opacity-85 disabled:opacity-50"
+                >
+                  Decode via Local Helper
+                </button>
+              ) : (
+                onOpenHelperSetup && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenHelperSetup('HEIC on Chrome/Windows uses your local ffmpeg helper.')}
+                    className="px-3 py-1 rounded-full bg-surface-card border border-sunny-amber/40 font-label text-[11px] hover:opacity-85"
+                  >
+                    Helper Setup
+                  </button>
+                )
+              )}
+            </div>
+          )}
           {isNonImageResult ? (
             /* Clean Preview when Image action outputs non-image (.txt OCR, .tsx JSX, .css, hashes, PDF) */
             <div className="relative w-full h-72 rounded-lg overflow-hidden border border-outline-subtle checkerboard-bg flex items-center justify-center p-3">
@@ -1749,6 +2027,69 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
                 </button>
               </div>
 
+              {/* Target File Size (KB), PDF Page Layout & EXIF strip note */}
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-outline-subtle text-on-surface">
+                <div className="inline-flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={5}
+                    value={targetSizeKb}
+                    onChange={(e) => setTargetSizeKb(e.target.value)}
+                    placeholder="Target KB"
+                    aria-label="Target file size in KB"
+                    className="w-24 rounded-full bg-surface-card border border-outline-subtle px-2.5 py-1 font-mono text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    disabled={isBusy || !targetSizeKb}
+                    onClick={handleApplyTargetSize}
+                    className="px-2.5 py-1 rounded-full bg-mint-tint text-on-mint-tint border border-mint-green/35 font-label text-[11px] disabled:opacity-45"
+                  >
+                    Hit Size
+                  </button>
+                </div>
+
+                <div className="inline-flex items-center gap-1 font-mono text-[10px]">
+                  <span className="text-on-surface-variant">PDF:</span>
+                  <select
+                    value={imgPdfSize}
+                    onChange={(e) => setImgPdfSize(e.target.value as 'fit' | 'a4' | 'letter')}
+                    aria-label="Image to PDF page size"
+                    className="rounded-full bg-surface-card border border-outline-subtle px-2 py-0.5"
+                  >
+                    <option value="fit">Fit</option>
+                    <option value="a4">A4</option>
+                    <option value="letter">Letter</option>
+                  </select>
+                  {imgPdfSize !== 'fit' && (
+                    <select
+                      value={imgPdfOrient}
+                      onChange={(e) => setImgPdfOrient(e.target.value as 'auto' | 'portrait' | 'landscape')}
+                      aria-label="Image to PDF orientation"
+                      className="rounded-full bg-surface-card border border-outline-subtle px-2 py-0.5"
+                    >
+                      <option value="auto">Auto</option>
+                      <option value="portrait">Portrait</option>
+                      <option value="landscape">Landscape</option>
+                    </select>
+                  )}
+                  <select
+                    value={imgPdfMargin}
+                    onChange={(e) => setImgPdfMargin(Number(e.target.value))}
+                    aria-label="Image to PDF margin"
+                    className="rounded-full bg-surface-card border border-outline-subtle px-2 py-0.5"
+                  >
+                    <option value={0}>0pt</option>
+                    <option value={24}>24pt</option>
+                    <option value={48}>48pt</option>
+                  </select>
+                </div>
+
+                <span className="ml-auto font-mono text-[10px] text-on-surface-variant">
+                  EXIF/GPS stripped automatically on export
+                </span>
+              </div>
+
               {/* Progressive Disclosure: Smart Image Resizer & Social Preset Pack */}
               {showResizePanel && (
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-outline-subtle">
@@ -1879,6 +2220,13 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
                 className="px-3 py-1.5 rounded-full text-on-surface-variant font-label text-label-md hover:text-on-surface"
               >
                 Reset Crop
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnnotationStudioOpen(true)}
+                className="px-3.5 py-1.5 rounded-full bg-coral-tint text-on-coral-tint border border-coral-tangerine/35 font-label text-label-sm hover:opacity-85"
+              >
+                Crop &amp; Annotate Studio
               </button>
               <button
                 type="button"
@@ -2043,6 +2391,13 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
                       Reset Effects
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setAnnotationStudioOpen(true)}
+                    className="px-3 py-1.5 rounded-full bg-coral-tint text-on-coral-tint border border-coral-tangerine/35 font-label text-label-sm hover:opacity-85"
+                  >
+                    Full Studio (Shapes &amp; Steps)
+                  </button>
                   <button
                     type="button"
                     disabled={isBusy}
@@ -2313,9 +2668,10 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
                 <option value="wav">WAV</option>
                 <option value="aac">AAC</option>
                 <option value="flac">FLAC</option>
-                <option value="ogg">OGG</option>
-                <option value="m4a">M4A</option>
-              </select>
+                  <option value="ogg">OGG</option>
+                  <option value="m4a">M4A</option>
+                  <option value="opus">OPUS</option>
+                </select>
 
               {mediaFormat === 'gif' && (
                 <label className="inline-flex items-center gap-1.5 font-label text-label-sm text-on-surface">
@@ -2388,6 +2744,15 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
                 Trim &amp; Export
               </button>
             </div>
+
+            <Suspense fallback={null}>
+              <MediaOptionsPanel
+                mediaFormat={mediaFormat}
+                isVideo={file.category === 'video'}
+                options={mediaAdv}
+                onChange={setMediaAdv}
+              />
+            </Suspense>
 
             {/* Local AI Whisper Transcription & Auto-Subtitles */}
             <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-outline-subtle">
@@ -2507,7 +2872,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
             </button>
             <button
               type="button"
-              onClick={handlePdfToImages}
+              onClick={() => handlePdfToImages()}
               className="px-4 py-2 rounded-full bg-coral-tint text-on-coral-tint border border-coral-tangerine/40 font-label text-label-md"
             >
               Export Pages → PNG
@@ -2607,6 +2972,15 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
               Compress PDF
             </button>
           </div>
+
+          <Suspense fallback={null}>
+            <PdfOptionsPanel
+              isBusy={isBusy}
+              onExportImages={handlePdfToImages}
+              onStripMetadata={handleStripPdfMeta}
+              onPdfToMarkdown={handlePdfToMd}
+            />
+          </Suspense>
 
           {!pdfInfo?.isEncrypted && (
             <PdfPageGrid
@@ -2951,27 +3325,87 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
           </div>
         </div>
       )}
-      <DocEditorModal
-        open={docEditorOpen}
-        file={file}
-        onClose={() => setDocEditorOpen(false)}
-        onExported={(outBlob, outName, outFormat, summary) => {
-          onResultReady({
-            id: crypto.randomUUID(),
-            originalName: file.name,
-            originalSize: file.size,
-            originalUrl: file.url,
-            outputName: outName,
-            outputFormat: outFormat,
-            outputSize: outBlob.size,
-            outputBlob: outBlob,
-            outputUrl: URL.createObjectURL(outBlob),
-            category: outFormat === 'PDF' ? 'pdf' : 'office',
-            summary,
-            createdAt: Date.now(),
-          });
-        }}
-      />
+      <Suspense fallback={null}>
+        {annotationStudioOpen && file.category === 'image' && (
+          <ImageAnnotationEditor
+            open={annotationStudioOpen}
+            fileBlob={workingBlob}
+            fileName={file.name}
+            fileWidth={file.width}
+            fileHeight={file.height}
+            initialRotateDeg={rotateDeg}
+            initialStraightenDeg={straightenDeg}
+            initialFlipH={flipH}
+            initialFlipV={flipV}
+            initialCrop={cropRect}
+            initialAnnotations={annotations}
+            initialPrivacyBoxes={privacyBoxes}
+            mockup={
+              mockupStyle !== 'none'
+                ? { style: mockupStyle, gradient: mockupGradient, title: mockupTitle }
+                : undefined
+            }
+            vignette={vignette}
+            grain={grain}
+            dropShadow={dropShadow}
+            onClose={() => setAnnotationStudioOpen(false)}
+            onApplyState={(next) => {
+              setAnnotations(next.annotations);
+              setPrivacyBoxes(next.privacyBoxes);
+              setCropRect(next.cropRect);
+              setRotateDeg(next.rotateDeg);
+              setStraightenDeg(next.straightenDeg);
+              setFlipH(next.flipH);
+              setFlipV(next.flipV);
+              setPreferImagePreview(true);
+            }}
+            onExported={(outBlob, fmt, w, h, summary) => {
+              const base = file.name.replace(/\.[^/.]+$/, '');
+              onResultReady({
+                id: crypto.randomUUID(),
+                originalName: file.name,
+                originalSize: file.size,
+                originalUrl: file.url,
+                outputName: `${base}-annotated.${fmt}`,
+                outputFormat: fmt.toUpperCase(),
+                outputSize: outBlob.size,
+                outputBlob: outBlob,
+                outputUrl: URL.createObjectURL(outBlob),
+                category: 'image',
+                summary,
+                width: w,
+                height: h,
+                createdAt: Date.now(),
+              });
+            }}
+          />
+        )}
+      </Suspense>
+      <Suspense fallback={null}>
+        {docEditorOpen && (
+          <DocEditorModal
+            open={docEditorOpen}
+            file={file}
+            onClose={() => setDocEditorOpen(false)}
+            onExported={(outBlob, outName, outFormat, summary) => {
+              onResultReady({
+                id: crypto.randomUUID(),
+                originalName: file.name,
+                originalSize: file.size,
+                originalUrl: file.url,
+                outputName: outName,
+                outputFormat: outFormat,
+                outputSize: outBlob.size,
+                outputBlob: outBlob,
+                outputUrl: URL.createObjectURL(outBlob),
+                category: outFormat === 'PDF' ? 'pdf' : 'office',
+                summary,
+                createdAt: Date.now(),
+              });
+            }}
+          />
+        )}
+      </Suspense>
     </section>
   );
 };

@@ -77,7 +77,7 @@ export const HistoryShelfTab: React.FC<HistoryShelfTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {(['all', 'image', 'video', 'audio', 'pdf', 'archive'] as const).map((cat) => (
+            {(['all', 'image', 'video', 'audio', 'pdf', 'office', 'data', 'text', 'archive'] as const).map((cat) => (
               <button
                 key={cat}
                 type="button"

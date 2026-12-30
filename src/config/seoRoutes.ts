@@ -129,6 +129,28 @@ export const SEO_ROUTES: Record<string, SeoRouteConfig> = {
     subheadline: 'Inspect tables locally in WASM and export CSV, JSON, SQL, or ZIP.',
     accent: 'teal',
   },
+  '/video-trimmer': {
+    path: '/video-trimmer',
+    title: 'Video & Audio Trimmer (Lossless & Frame-Accurate) — PopDrop',
+    description:
+      'Trim MP4, WebM, MOV, and MP3 files locally with filmstrip thumbnails, audio waveform, exact In/Out timecodes, lossless copy trim, GIF clips, and MP3 extraction.',
+    badge: 'VIDEO • TRIMMER & GIF STUDIO',
+    headline: 'Trim video & audio in seconds',
+    subheadline:
+      'Filmstrip timeline, waveform scrubber, lossless stream-copy trim, GIF clips & MP3 extraction.',
+    accent: 'violet',
+  },
+  '/qr-reader': {
+    path: '/qr-reader',
+    title: 'Local QR Code Reader & Generator (Zero Uploads) — PopDrop',
+    description:
+      'Scan QR codes from images, clipboard screenshots, PDFs, or webcam 100% locally using self-hosted ZXing WASM with strict URI safety checks and Wi-Fi/vCard parsing.',
+    badge: 'QR • 100% LOCAL SCANNER',
+    headline: 'Scan & generate QR codes locally',
+    subheadline:
+      'Decode images, PDFs & webcam privately in your browser with safe link checks and Wi-Fi/vCard formatting.',
+    accent: 'teal',
+  },
 };
 
 export function getSeoRoute(pathname: string): SeoRouteConfig {

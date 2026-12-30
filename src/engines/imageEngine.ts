@@ -16,14 +16,30 @@ export interface PrivacyBox {
   y: number;
   w: number;
   h: number;
-  mode: 'blur' | 'redact';
+  mode: 'blur' | 'redact' | 'pixelate';
 }
+
+export type AnnotationType =
+  | 'pen'
+  | 'highlighter'
+  | 'line'
+  | 'arrow'
+  | 'rect'
+  | 'roundRect'
+  | 'ellipse'
+  | 'text'
+  | 'step'
+  | 'loupe';
 
 export interface AnnotationItem {
   id: string;
-  type: 'pen' | 'arrow' | 'rect' | 'text' | 'loupe';
+  type: AnnotationType;
   color: string;
   strokeWidth?: number;
+  opacity?: number; // 0.1..1
+  fontSize?: number; // px relative to preview (scaled on export)
+  pillBg?: boolean; // optional rounded background pill for text
+  stepNumber?: number;
   points?: { x: number; y: number }[];
   x?: number;
   y?: number;
@@ -42,6 +58,7 @@ export interface ImageProcessOptions {
   format?: ImageFormat;
   quality?: number; // 0.1..1
   rotateDeg?: number; // 0, 90, 180, 270
+  straightenDeg?: number; // fine rotation -45..45
   flipH?: boolean;
   flipV?: boolean;
   crop?: CropRect;
@@ -232,7 +249,12 @@ export async function renderImageToCanvas(
     }
 
     ctx.translate(outW / 2, outH / 2);
-    ctx.rotate((rot * Math.PI) / 180);
+    const fineRad = ((opts.straightenDeg ?? 0) * Math.PI) / 180;
+    ctx.rotate((rot * Math.PI) / 180 + fineRad);
+    if (opts.straightenDeg && Math.abs(opts.straightenDeg) > 0.1) {
+      const zoom = Math.cos(fineRad) + Math.sin(Math.abs(fineRad)) * 1.15;
+      ctx.scale(zoom, zoom);
+    }
     ctx.scale(opts.flipH ? -1 : 1, opts.flipV ? -1 : 1);
 
     const drawW = swapDims ? baseH : baseW;
@@ -250,9 +272,9 @@ export async function renderImageToCanvas(
         if (box.mode === 'redact') {
           ctx.fillStyle = '#0F172A';
           ctx.fillRect(bx, by, bw, bh);
-        } else {
-          // Strong opaque pixelation + blur
-          const block = Math.max(8, Math.round(Math.min(bw, bh) / 8));
+        } else if (box.mode === 'pixelate') {
+          // Strong chunky mosaic pixelation
+          const block = Math.max(10, Math.round(Math.min(bw, bh) / 6));
           const small = document.createElement('canvas');
           small.width = Math.max(1, Math.floor(bw / block));
           small.height = Math.max(1, Math.floor(bh / block));
@@ -261,6 +283,21 @@ export async function renderImageToCanvas(
           ctx.save();
           ctx.imageSmoothingEnabled = false;
           ctx.drawImage(small, 0, 0, small.width, small.height, bx, by, bw, bh);
+          ctx.restore();
+        } else {
+          // Strong opaque privacy blur + light mosaic
+          const block = Math.max(6, Math.round(Math.min(bw, bh) / 10));
+          const small = document.createElement('canvas');
+          small.width = Math.max(1, Math.floor(bw / block));
+          small.height = Math.max(1, Math.floor(bh / block));
+          const sctx = small.getContext('2d')!;
+          sctx.drawImage(canvas, bx, by, bw, bh, 0, 0, small.width, small.height);
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(bx, by, bw, bh);
+          ctx.clip();
+          ctx.filter = `blur(${Math.max(4, Math.round(block * 0.85))}px)`;
+          ctx.drawImage(small, 0, 0, small.width, small.height, bx - 6, by - 6, bw + 12, bh + 12);
           ctx.restore();
         }
       }
@@ -301,13 +338,20 @@ export async function renderImageToCanvas(
     if (opts.annotations?.length) {
       for (const ann of opts.annotations) {
         ctx.save();
+        const baseAlpha = ann.opacity ?? (ann.type === 'highlighter' ? 0.38 : 1);
+        ctx.globalAlpha = Math.max(0.08, Math.min(1, baseAlpha));
         ctx.strokeStyle = ann.color;
         ctx.fillStyle = ann.color;
-        ctx.lineWidth = (ann.strokeWidth ?? 4) * (outW / Math.max(1, targetW)) * (scaleFactor);
+        const unitScale = outW / Math.max(1, Math.min(targetW, 720));
+        const lw = Math.max(
+          1.5,
+          (ann.strokeWidth ?? (ann.type === 'highlighter' ? 16 : 4)) * unitScale
+        );
+        ctx.lineWidth = lw;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        if (ann.type === 'pen' && ann.points && ann.points.length > 1) {
+        if ((ann.type === 'pen' || ann.type === 'highlighter') && ann.points && ann.points.length > 1) {
           ctx.beginPath();
           ctx.moveTo(ann.points[0].x * outW, ann.points[0].y * outH);
           for (let i = 1; i < ann.points.length; i++) {
@@ -321,13 +365,35 @@ export async function renderImageToCanvas(
             (ann.w ?? 0.15) * outW,
             (ann.h ?? 0.15) * outH
           );
+        } else if (ann.type === 'roundRect' && ann.x !== undefined && ann.y !== undefined) {
+          const rx = ann.x * outW;
+          const ry = ann.y * outH;
+          const rw = (ann.w ?? 0.15) * outW;
+          const rh = (ann.h ?? 0.15) * outH;
+          const rad = Math.min(Math.abs(rw), Math.abs(rh)) * 0.18;
+          ctx.beginPath();
+          ctx.roundRect(rx, ry, rw, rh, rad);
+          ctx.stroke();
+        } else if (ann.type === 'ellipse' && ann.x !== undefined && ann.y !== undefined) {
+          const rw = Math.abs((ann.w ?? 0.15) * outW);
+          const rh = Math.abs((ann.h ?? 0.15) * outH);
+          const cx = ann.x * outW + ((ann.w ?? 0.15) * outW) / 2;
+          const cy = ann.y * outH + ((ann.h ?? 0.15) * outH) / 2;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, Math.max(2, rw / 2), Math.max(2, rh / 2), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (ann.type === 'line' && ann.x !== undefined && ann.y !== undefined) {
+          ctx.beginPath();
+          ctx.moveTo(ann.x * outW, ann.y * outH);
+          ctx.lineTo((ann.x + (ann.w ?? 0.15)) * outW, (ann.y + (ann.h ?? 0.1)) * outH);
+          ctx.stroke();
         } else if (ann.type === 'arrow' && ann.x !== undefined && ann.y !== undefined) {
           const x1 = ann.x * outW;
           const y1 = ann.y * outH;
           const x2 = (ann.x + (ann.w ?? 0.15)) * outW;
           const y2 = (ann.y + (ann.h ?? 0.1)) * outH;
           const angle = Math.atan2(y2 - y1, x2 - x1);
-          const head = Math.max(10, Math.min(outW, outH) * 0.045);
+          const head = Math.max(10, lw * 3.4);
           ctx.beginPath();
           ctx.moveTo(x1, y1);
           ctx.lineTo(x2, y2);
@@ -336,8 +402,40 @@ export async function renderImageToCanvas(
           ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 6), y2 - head * Math.sin(angle + Math.PI / 6));
           ctx.stroke();
         } else if (ann.type === 'text' && ann.text && ann.x !== undefined && ann.y !== undefined) {
-          ctx.font = `700 ${Math.max(16, Math.round(Math.min(outW, outH) * 0.06))}px "Plus Jakarta Sans", sans-serif`;
-          ctx.fillText(ann.text, ann.x * outW, ann.y * outH);
+          const fontPx = Math.max(14, Math.round((ann.fontSize ?? 22) * unitScale));
+          ctx.font = `700 ${fontPx}px "Plus Jakarta Sans", sans-serif`;
+          ctx.textBaseline = 'top';
+          const tx = ann.x * outW;
+          const ty = ann.y * outH;
+          if (ann.pillBg) {
+            const metrics = ctx.measureText(ann.text);
+            const padX = fontPx * 0.45;
+            const padY = fontPx * 0.25;
+            ctx.fillStyle = ann.color;
+            ctx.beginPath();
+            ctx.roundRect(tx - padX, ty - padY, metrics.width + padX * 2, fontPx + padY * 2, fontPx * 0.4);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+          } else {
+            ctx.fillStyle = ann.color;
+          }
+          ctx.fillText(ann.text, tx, ty);
+        } else if (ann.type === 'step' && ann.x !== undefined && ann.y !== undefined) {
+          const rad = Math.max(12, Math.round((ann.fontSize ?? 18) * unitScale * 0.85));
+          const cx = ann.x * outW;
+          const cy = ann.y * outH;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.fillStyle = ann.color;
+          ctx.fill();
+          ctx.lineWidth = Math.max(2, rad * 0.14);
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `800 ${Math.round(rad * 1.1)}px "Plus Jakarta Sans", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(ann.stepNumber ?? 1), cx, cy + 1);
         } else if (ann.type === 'loupe' && ann.x !== undefined && ann.y !== undefined) {
           const cx = ann.x * outW;
           const cy = ann.y * outH;
@@ -359,7 +457,7 @@ export async function renderImageToCanvas(
           );
           ctx.restore();
           ctx.lineWidth = Math.max(2, Math.min(outW, outH) * 0.01);
-          ctx.strokeStyle = '#FF6B4A';
+          ctx.strokeStyle = ann.color || '#FF6B4A';
           ctx.stroke();
         }
         ctx.restore();
@@ -718,6 +816,31 @@ export async function runOCR(
   }
 }
 
+
+export async function targetSizeCompress(
+  blob: Blob,
+  format: 'jpg' | 'webp' | 'avif',
+  targetBytes: number,
+  baseOpts: Omit<ImageProcessOptions, 'format' | 'quality'> = {}
+): Promise<{ blob: Blob; width: number; height: number; qualityUsed: number }> {
+  let low = 0.08;
+  let high = 0.96;
+  let best: { blob: Blob; width: number; height: number; qualityUsed: number } | null = null;
+  for (let i = 0; i < 7; i++) {
+    const mid = (low + high) / 2;
+    const res = await processImage(blob, { ...baseOpts, format, quality: mid });
+    if (res.blob.size <= targetBytes) {
+      best = { ...res, qualityUsed: Math.round(mid * 100) };
+      low = mid;
+    } else {
+      if (!best || res.blob.size < best.blob.size) {
+        best = { ...res, qualityUsed: Math.round(mid * 100) };
+      }
+      high = mid;
+    }
+  }
+  return best!;
+}
 
 export async function createFaviconBundleZip(blob: Blob): Promise<Blob> {
   const sizes = [16, 32, 180, 512];

@@ -1,16 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { generateQRDataUrl, scanQRFromImageBlob } from '../engines/utilityEngine';
+import { parseQrPayload, type ParsedQrPayload } from '../utils/qrParser';
 
 interface QrModalProps {
   open: boolean;
   onClose: () => void;
+  onOpenFullReader?: () => void;
+  onSendToDownloader?: (url: string) => void;
 }
 
-export const QrModal: React.FC<QrModalProps> = ({ open, onClose }) => {
+export const QrModal: React.FC<QrModalProps> = ({
+  open,
+  onClose,
+  onOpenFullReader,
+  onSendToDownloader,
+}) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [qrInput, setQrInput] = useState('https://popdrop.local');
+  const [qrInput, setQrInput] = useState('https://popdrop-eta.vercel.app');
   const [qrImage, setQrImage] = useState('');
-  const [scannedText, setScannedText] = useState<string | null>(null);
+  const [decoded, setDecoded] = useState<ParsedQrPayload | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -27,9 +35,9 @@ export const QrModal: React.FC<QrModalProps> = ({ open, onClose }) => {
 
   const handleScanFile = async (file: File) => {
     setScanError(null);
-    setScannedText(null);
-    const decoded = await scanQRFromImageBlob(file);
-    if (decoded) setScannedText(decoded);
+    setDecoded(null);
+    const raw = await scanQRFromImageBlob(file);
+    if (raw) setDecoded(parseQrPayload(raw));
     else setScanError('No QR code found in that image.');
   };
 
@@ -44,14 +52,28 @@ export const QrModal: React.FC<QrModalProps> = ({ open, onClose }) => {
         <h1 id="qr-dialog-title" className="font-headline text-headline-md text-on-surface">
           QR Scanner &amp; Generator
         </h1>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close QR dialog"
-          className="w-8 h-8 rounded-full bg-surface-muted flex items-center justify-center text-on-surface-variant hover:text-on-surface"
-        >
-          <span className="material-symbols-outlined text-title-md">close</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {onOpenFullReader && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenFullReader();
+              }}
+              className="px-3 py-1 rounded-full bg-cobalt-tint text-on-cobalt-tint font-label text-[11px]"
+            >
+              Full Reader
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close QR dialog"
+            className="w-8 h-8 rounded-full bg-surface-muted flex items-center justify-center text-on-surface-variant hover:text-on-surface"
+          >
+            <span className="material-symbols-outlined text-title-md">close</span>
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-col gap-5">
@@ -69,9 +91,31 @@ export const QrModal: React.FC<QrModalProps> = ({ open, onClose }) => {
             }}
             className="text-body-md text-on-surface-variant"
           />
-          {scannedText && (
-            <div className="p-2.5 rounded-md bg-success-tint text-on-success-tint font-mono text-mono-sm break-all">
-              Decoded: {scannedText}
+          {decoded && (
+            <div
+              className={`p-2.5 rounded-md font-mono text-mono-sm break-all flex flex-col gap-1.5 ${
+                decoded.type === 'unsafe'
+                  ? 'bg-error/10 text-error border border-error/30'
+                  : 'bg-success-tint text-on-success-tint'
+              }`}
+            >
+              <span>
+                {decoded.type === 'unsafe'
+                  ? `Blocked unsafe scheme (${decoded.unsafeScheme}:): ${decoded.raw}`
+                  : `${decoded.label}: ${decoded.raw}`}
+              </span>
+              {decoded.safeUrl && onSendToDownloader && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onSendToDownloader(decoded.safeUrl!);
+                  }}
+                  className="self-start px-2.5 py-0.5 rounded-full bg-surface-card text-on-surface border border-outline-subtle font-label text-[11px]"
+                >
+                  Send to Video Downloader
+                </button>
+              )}
             </div>
           )}
           {scanError && (
