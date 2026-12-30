@@ -6,6 +6,8 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 
 const execFileAsync = promisify(execFile);
 const PORT = Number(process.env.POPDROP_PORT || 8787);
@@ -315,7 +317,7 @@ function classifyYtDlpError(stderr, exitCode) {
   };
 }
 
-function runYtDlp(args, { timeoutMs = 120000, signal } = {}) {
+function runYtDlp(args, { timeoutMs = 120000, maxStdoutBytes = 512 * 1024, signal } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(toolStatus.ytDlpPath, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -361,7 +363,7 @@ function runYtDlp(args, { timeoutMs = 120000, signal } = {}) {
     }, timeoutMs);
 
     child.stdout.on('data', (d) => {
-      if (stdout.length < 64000) stdout += d.toString('utf8');
+      if (stdout.length < maxStdoutBytes) stdout += d.toString('utf8');
     });
     child.stderr.on('data', (d) => {
       if (stderr.length < 64000) stderr += d.toString('utf8');
@@ -376,16 +378,82 @@ function runYtDlp(args, { timeoutMs = 120000, signal } = {}) {
   });
 }
 
-function validateHttpUrl(raw) {
+function isPrivateOrLoopbackIp(rawIp) {
+  const ip = String(rawIp || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!ip) return true;
+
+  const v4Mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4Mapped) return isPrivateOrLoopbackIp(v4Mapped[1]);
+
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+
+  if (net.isIPv6(ip)) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
+    if (/^fe[89ab]/.test(ip)) return true;
+    if (ip.startsWith('::ffff:')) return true;
+    return false;
+  }
+
+  return true;
+}
+
+async function validatePublicHttpUrl(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || trimmed.startsWith('-')) {
+    return { ok: false, error: 'Please enter a valid http:// or https:// URL.' };
+  }
   let parsed;
   try {
-    parsed = new URL(String(raw || '').trim());
+    parsed = new URL(trimmed);
   } catch {
-    return null;
+    return { ok: false, error: 'Please enter a valid http:// or https:// URL.' };
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-  if (!parsed.hostname) return null;
-  return parsed.toString();
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Only http:// and https:// URLs are allowed.' };
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) {
+    return { ok: false, error: 'URL is missing a valid hostname.' };
+  }
+  if (host === 'localhost' || host.endsWith('.localhost') || host === '0.0.0.0' || host === '::1') {
+    return { ok: false, error: 'Localhost and private network URLs are blocked for security.' };
+  }
+  if (net.isIP(host)) {
+    if (isPrivateOrLoopbackIp(host)) {
+      return { ok: false, error: 'Private or loopback IP addresses are blocked for security.' };
+    }
+    return { ok: true, url: parsed.toString() };
+  }
+  try {
+    const records = await dns.lookup(host, { all: true, verbatim: true });
+    if (!records || records.length === 0) {
+      return { ok: false, error: `Could not resolve hostname: ${host}` };
+    }
+    for (const rec of records) {
+      if (isPrivateOrLoopbackIp(rec.address)) {
+        return {
+          ok: false,
+          error: 'URL resolves to a private or loopback IP address and was blocked.',
+        };
+      }
+    }
+  } catch {
+    return { ok: false, error: `Could not resolve hostname: ${host}` };
+  }
+  return { ok: true, url: parsed.toString() };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -465,7 +533,86 @@ const server = http.createServer(async (req, res) => {
     return res.end(item.buffer);
   }
 
-  // POST /api/grab { url } -> direct fetch or yt-dlp
+  // POST /api/inspect { url, playlist? } -> yt-dlp JSON metadata preview (no download)
+  if (req.method === 'POST' && url.pathname === '/api/inspect') {
+    const abortCtrl = new AbortController();
+    req.on('aborted', () => abortCtrl.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) abortCtrl.abort();
+    });
+    try {
+      const chunks = [];
+      let total = 0;
+      for await (const chunk of req) {
+        total += chunk.length;
+        if (total > 64 * 1024) return sendJson(req, res, 413, { error: 'Request body too large.' });
+        chunks.push(chunk);
+      }
+      let body;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        return sendJson(req, res, 400, { error: 'Invalid JSON request body.' });
+      }
+      const checked = await validatePublicHttpUrl(body?.url);
+      if (!checked.ok) {
+        return sendJson(req, res, 400, { error: checked.error, code: 'SSRF_OR_BAD_URL' });
+      }
+      if (!toolStatus.ytDlpAvailable) {
+        return sendJson(req, res, 501, {
+          error: 'yt-dlp is not installed or not in PATH.',
+          code: 'YT_DLP_MISSING',
+          hint: 'Install with `winget install yt-dlp.yt-dlp` (Windows) or `brew install yt-dlp` (macOS).',
+        });
+      }
+      const args = ['--dump-single-json', '--skip-download', '--no-warnings'];
+      if (!body?.playlist) args.push('--no-playlist');
+      if (toolStatus.jsRuntimeArg) args.push('--js-runtimes', toolStatus.jsRuntimeArg);
+      args.push('--', checked.url);
+
+      const { stdout } = await runYtDlp(args, {
+        timeoutMs: 25000,
+        maxStdoutBytes: 4 * 1024 * 1024,
+        signal: abortCtrl.signal,
+      });
+      if (abortCtrl.signal.aborted) return;
+      let info;
+      try {
+        info = JSON.parse(stdout);
+      } catch {
+        return sendJson(req, res, 502, { error: 'Could not parse metadata returned by yt-dlp.' });
+      }
+      const heights = new Set();
+      for (const f of Array.isArray(info?.formats) ? info.formats : []) {
+        if (f?.vcodec && f.vcodec !== 'none' && Number.isFinite(f.height) && f.height > 0) {
+          heights.add(f.height);
+        }
+      }
+      const subLangs = Object.keys(info?.subtitles || {}).slice(0, 12);
+      return sendJson(req, res, 200, {
+        ok: true,
+        url: checked.url,
+        title: String(info?.title || 'Untitled Media').slice(0, 180),
+        thumbnail: typeof info?.thumbnail === 'string' && /^https?:\/\//i.test(info.thumbnail) ? info.thumbnail : null,
+        duration: Number.isFinite(info?.duration) ? info.duration : null,
+        uploader: String(info?.channel || info?.uploader || '').slice(0, 120) || null,
+        extractor: String(info?.extractor_key || info?.extractor || '').slice(0, 60) || null,
+        availableHeights: Array.from(heights).sort((a, b) => b - a).slice(0, 8),
+        subtitlesAvailable: subLangs.length > 0,
+        subtitleLangs: subLangs,
+      });
+    } catch (err) {
+      if (abortCtrl.signal.aborted) return;
+      const mapped = classifyYtDlpError(err?.stderr || err?.message, err?.code);
+      return sendJson(req, res, mapped.status, {
+        error: mapped.message,
+        code: mapped.code,
+        hint: mapped.hint,
+      });
+    }
+  }
+
+  // POST /api/grab { url, audioOnly?, quality?, subtitles? } -> direct fetch or yt-dlp
   if (req.method === 'POST' && url.pathname === '/api/grab') {
     const abortCtrl = new AbortController();
     req.on('aborted', () => abortCtrl.abort());
@@ -475,7 +622,12 @@ const server = http.createServer(async (req, res) => {
 
     try {
       const chunks = [];
-      for await (const chunk of req) chunks.push(chunk);
+      let total = 0;
+      for await (const chunk of req) {
+        total += chunk.length;
+        if (total > 64 * 1024) return sendJson(req, res, 413, { error: 'Request body too large.' });
+        chunks.push(chunk);
+      }
       let body;
       try {
         body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -483,18 +635,20 @@ const server = http.createServer(async (req, res) => {
         return sendJson(req, res, 400, { error: 'Invalid JSON request body.' });
       }
 
-      const targetUrl = validateHttpUrl(body?.url);
-      if (!targetUrl) {
-        return sendJson(req, res, 400, {
-          error: 'Please enter a valid http:// or https:// URL.',
-        });
+      const checked = await validatePublicHttpUrl(body?.url);
+      if (!checked.ok) {
+        return sendJson(req, res, 400, { error: checked.error, code: 'SSRF_OR_BAD_URL' });
       }
+      const targetUrl = checked.url;
 
       const isVideoSite =
         /youtube\.com|youtu\.be|instagram\.com|tiktok\.com|vimeo\.com|x\.com|twitter\.com|facebook\.com|fb\.watch|reddit\.com|twitch\.tv|dailymotion\.com|soundcloud\.com|bilibili\.com/i.test(
           targetUrl
         );
-      const audioOnly = Boolean(body?.audioOnly);
+      const quality = typeof body?.quality === 'string' ? body.quality.toLowerCase() : '';
+      const audioOnly = Boolean(body?.audioOnly) || quality === 'mp3' || quality === 'm4a';
+      const audioFmt = quality === 'm4a' ? 'm4a' : 'mp3';
+      const wantSubtitles = Boolean(body?.subtitles);
       const cookiesBrowser =
         typeof body?.cookiesFromBrowser === 'string' &&
         /^(chrome|edge|firefox|brave|safari)$/i.test(body.cookiesFromBrowser.trim())
@@ -536,11 +690,17 @@ const server = http.createServer(async (req, res) => {
           if (toolStatus.ffmpegAvailable && toolStatus.ffmpegLocation) {
             args.push('--ffmpeg-location', toolStatus.ffmpegLocation);
           }
+          if (wantSubtitles && !audioOnly) {
+            args.push('--write-subs', '--sub-langs', 'en.*', '--embed-subs');
+          }
           if (audioOnly) {
-            args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
+            args.push('-x', '--audio-format', audioFmt, '--audio-quality', '0');
           } else {
+            const maxH = quality === '720' ? 720 : quality === '1080' ? 1080 : 0;
             const formatSelector = toolStatus.ffmpegAvailable
-              ? 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b'
+              ? maxH > 0
+                ? `bv*[height<=${maxH}][ext=mp4]+ba[ext=m4a]/bv*[height<=${maxH}]+ba/b[height<=${maxH}]/b`
+                : 'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b'
               : 'b[ext=mp4]/b';
             args.push('-f', formatSelector);
             if (toolStatus.ffmpegAvailable) {

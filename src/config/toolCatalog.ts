@@ -221,14 +221,14 @@ export const TOOL_CATALOG: CatalogTool[] = [
   {
     id: 'qr-reader',
     label: 'QR Reader & Generator',
-    description: 'Decode QR codes from images locally or generate custom QR PNGs.',
+    description: 'Decode QR codes from images, PDFs or webcam locally & generate PNGs.',
     icon: 'qr_code_scanner',
     category: 'utility',
     accent: 'cobalt',
     engine: 'browser',
     tier: 'free',
-    modal: 'qr',
-    keywords: ['qr', 'barcode', 'scan', 'generate', 'wifi', 'link'],
+    seoPath: '/qr-reader',
+    keywords: ['qr', 'barcode', 'scan', 'generate', 'wifi', 'link', 'pdf', 'camera'],
   },
   {
     id: 'media-recorder',

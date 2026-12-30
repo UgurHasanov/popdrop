@@ -243,7 +243,18 @@ export const VideoTrimmerView: React.FC<VideoTrimmerViewProps> = ({
       if (err instanceof DOMException && err.name === 'AbortError') {
         setErrorMsg('Export cancelled.');
       } else {
-        setErrorMsg(String(err));
+        const msg = String(err);
+        if (
+          mode === 'reencode' &&
+          !hasNativeFfmpeg &&
+          /failed to fetch|networkerror|offline|importScripts|core\.wasm/i.test(msg)
+        ) {
+          setErrorMsg(
+            'Browser-only FFmpeg WASM is not cached offline yet. Connect to the internet once or run `node server/index.mjs` locally for native trimming.'
+          );
+        } else {
+          setErrorMsg(msg);
+        }
       }
     } finally {
       if (abortRef.current === ctrl) abortRef.current = null;

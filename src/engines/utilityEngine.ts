@@ -1,5 +1,4 @@
 import JSZip from 'jszip';
-import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import SparkMD5 from 'spark-md5';
 
@@ -43,11 +42,85 @@ export async function generateQRBlob(text: string, darkColor = '#111827', lightC
   return res.blob();
 }
 
+interface MinimalBarcodeDetector {
+  detect(source: ImageBitmapSource): Promise<Array<{ rawValue: string }>>;
+}
+
+let cachedQrDetectorPromise: Promise<MinimalBarcodeDetector> | null = null;
+
+async function getQrDetector(): Promise<MinimalBarcodeDetector> {
+  if (cachedQrDetectorPromise) return cachedQrDetectorPromise;
+
+  cachedQrDetectorPromise = (async () => {
+    // 1. Prefer native browser BarcodeDetector ONLY if it explicitly supports 'qr_code'
+    const NativeBD = (
+      globalThis as unknown as {
+        BarcodeDetector?: {
+          new (opts?: { formats?: string[] }): MinimalBarcodeDetector;
+          getSupportedFormats?: () => Promise<string[]>;
+        };
+      }
+    ).BarcodeDetector;
+
+    if (NativeBD && typeof NativeBD.getSupportedFormats === 'function') {
+      try {
+        const supported = await NativeBD.getSupportedFormats();
+        if (Array.isArray(supported) && supported.includes('qr_code')) {
+          return new NativeBD({ formats: ['qr_code'] });
+        }
+      } catch {
+        // Fall through to self-hosted ZXing WASM ponyfill
+      }
+    }
+
+    // 2. Self-hosted barcode-detector ponyfill (ZERO external CDN calls!)
+    const { BarcodeDetector: PolyfillBD, prepareZXingModule } = await import(
+      'barcode-detector/ponyfill'
+    );
+    prepareZXingModule({
+      overrides: {
+        locateFile: (filePath: string, prefix: string) => {
+          if (filePath.endsWith('.wasm')) {
+            return '/wasm/zxing_reader.wasm';
+          }
+          return prefix + filePath;
+        },
+      },
+    });
+    return new PolyfillBD({ formats: ['qr_code'] }) as unknown as MinimalBarcodeDetector;
+  })().catch((err) => {
+    cachedQrDetectorPromise = null;
+    throw err;
+  });
+
+  return cachedQrDetectorPromise;
+}
+
+/**
+ * Scan all QR codes from an HTMLCanvasElement locally in browser.
+ */
+export async function scanAllQRsFromCanvas(canvas: HTMLCanvasElement): Promise<string[]> {
+  const detector = await getQrDetector();
+  const hits = await detector.detect(canvas);
+  const out: string[] = [];
+  for (const h of hits) {
+    if (h.rawValue && !out.includes(h.rawValue)) {
+      out.push(h.rawValue);
+    }
+  }
+  return out;
+}
+
 /**
  * Scan QR code from an image blob. Composites onto a white background first
  * so QR codes with transparent backgrounds still decode reliably.
  */
 export async function scanQRFromImageBlob(blob: Blob): Promise<string | null> {
+  const all = await scanAllQRsFromImageBlob(blob);
+  return all[0] ?? null;
+}
+
+export async function scanAllQRsFromImageBlob(blob: Blob): Promise<string[]> {
   const url = URL.createObjectURL(blob);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -60,16 +133,12 @@ export async function scanQRFromImageBlob(blob: Blob): Promise<string | null> {
     canvas.width = img.naturalWidth || img.width;
     canvas.height = img.naturalHeight || img.height;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
+    if (!ctx) return [];
     // Composite on white for transparent-background QR codes
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0);
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const code = jsQR(imgData.data, imgData.width, imgData.height, {
-      inversionAttempts: 'attemptBoth',
-    });
-    return code?.data ?? null;
+    return await scanAllQRsFromCanvas(canvas);
   } finally {
     URL.revokeObjectURL(url);
   }

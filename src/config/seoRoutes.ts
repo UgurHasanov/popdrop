@@ -140,6 +140,17 @@ export const SEO_ROUTES: Record<string, SeoRouteConfig> = {
       'Filmstrip timeline, waveform scrubber, lossless stream-copy trim, GIF clips & MP3 extraction.',
     accent: 'violet',
   },
+  '/qr-reader': {
+    path: '/qr-reader',
+    title: 'Local QR Code Reader & Generator (Zero Uploads) — PopDrop',
+    description:
+      'Scan QR codes from images, clipboard screenshots, PDFs, or webcam 100% locally using self-hosted ZXing WASM with strict URI safety checks and Wi-Fi/vCard parsing.',
+    badge: 'QR • 100% LOCAL SCANNER',
+    headline: 'Scan & generate QR codes locally',
+    subheadline:
+      'Decode images, PDFs & webcam privately in your browser with safe link checks and Wi-Fi/vCard formatting.',
+    accent: 'teal',
+  },
 };
 
 export function getSeoRoute(pathname: string): SeoRouteConfig {

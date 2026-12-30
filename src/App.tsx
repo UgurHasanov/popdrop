@@ -67,6 +67,9 @@ const ShortcutsModal = lazy(() =>
 const VideoTrimmerView = lazy(() =>
   import('./components/VideoTrimmerView').then((m) => ({ default: m.VideoTrimmerView }))
 );
+const QrReaderView = lazy(() =>
+  import('./components/QrReaderView').then((m) => ({ default: m.QrReaderView }))
+);
 
 const LazyFallback: React.FC<{ label?: string }> = ({ label = 'Loading module...' }) => (
   <div className="w-full max-w-md mx-auto rounded-xl bg-surface-card/90 border border-outline-subtle p-6 shadow-sm flex items-center justify-center gap-3 text-on-surface-variant">
@@ -112,6 +115,7 @@ export const App: React.FC = () => {
   const [isMuted, setIsMuted] = useState<boolean>(isSoundMuted);
   const [isWindowDragging, setIsWindowDragging] = useState(false);
   const [helperOnline, setHelperOnline] = useState(false);
+  const [prefillDownloadUrl, setPrefillDownloadUrl] = useState<string>('');
   const [seoConfig, setSeoConfig] = useState<SeoRouteConfig>(() =>
     getSeoRoute(typeof window !== 'undefined' ? window.location.pathname : '/')
   );
@@ -136,14 +140,19 @@ export const App: React.FC = () => {
     listHistoryEntries().then(setHistory);
   }, []);
 
-  // Check local desktop helper health with 1.5s timeout via centralized Engine Adapter
+  // Check local desktop helper health silently on startup + gentle auto-poll every 15s
   useEffect(() => {
     let active = true;
-    probeHelperHealth(1500).then((health) => {
-      if (active) setHelperOnline(Boolean(health?.ok));
-    });
+    const poll = () => {
+      probeHelperHealth(1500).then((health) => {
+        if (active) setHelperOnline(Boolean(health?.ok));
+      });
+    };
+    poll();
+    const timer = window.setInterval(poll, 15000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, []);
 
@@ -415,7 +424,12 @@ export const App: React.FC = () => {
 
   const handleGrabUrl = async (
     url: string,
-    opts?: { audioOnly?: boolean; cookiesFromBrowser?: string }
+    opts?: {
+      audioOnly?: boolean;
+      quality?: 'best' | '1080' | '720' | 'mp3' | 'm4a';
+      subtitles?: boolean;
+      cookiesFromBrowser?: string;
+    }
   ) => {
     if (!helperOnline) {
       setGrabError({
@@ -448,6 +462,8 @@ export const App: React.FC = () => {
         body: JSON.stringify({
           url,
           audioOnly: Boolean(opts?.audioOnly),
+          quality: opts?.quality,
+          subtitles: Boolean(opts?.subtitles),
           cookiesFromBrowser: opts?.cookiesFromBrowser,
         }),
         signal: controller.signal,
@@ -895,7 +911,7 @@ export const App: React.FC = () => {
       window.history.pushState({}, '', tool.seoPath);
       setSeoConfig(getSeoRoute(tool.seoPath));
     }
-    if (tool.seoPath === '/video-trimmer') {
+    if (tool.seoPath === '/video-trimmer' || tool.seoPath === '/qr-reader') {
       setActiveTab('drop-zone');
       return;
     }
@@ -1047,12 +1063,37 @@ export const App: React.FC = () => {
           </Suspense>
         )}
 
-        {activeTab === 'drop-zone' && seoConfig.path !== '/video-trimmer' && (
+        {activeTab === 'drop-zone' && seoConfig.path === '/qr-reader' && (
+          <Suspense fallback={<LazyFallback label="Loading Local QR Reader..." />}>
+            <QrReaderView
+              onSendToDownloader={(url) => {
+                setPrefillDownloadUrl(url);
+                if (window.location.pathname !== '/') {
+                  window.history.pushState({}, '', '/');
+                  setSeoConfig(getSeoRoute('/'));
+                }
+                setActiveTab('drop-zone');
+                setDropStage('home');
+              }}
+              onBackHome={() => {
+                if (window.location.pathname !== '/') {
+                  window.history.pushState({}, '', '/');
+                  setSeoConfig(getSeoRoute('/'));
+                }
+                setDropStage('home');
+              }}
+            />
+          </Suspense>
+        )}
+
+        {activeTab === 'drop-zone' && seoConfig.path !== '/video-trimmer' && seoConfig.path !== '/qr-reader' && (
           <>
             {dropStage === 'home' && (
               <DropZone
                 seoConfig={seoConfig}
                 helperOnline={helperOnline}
+                prefillUrl={prefillDownloadUrl}
+                onPrefillConsumed={() => setPrefillDownloadUrl('')}
                 onFilesSelected={ingestFiles}
                 onPasteClick={handlePasteButton}
                 onGrabUrl={handleGrabUrl}
@@ -1235,7 +1276,28 @@ export const App: React.FC = () => {
       />
 
       <Suspense fallback={null}>
-        {qrModalOpen && <QrModal open={qrModalOpen} onClose={() => setQrModalOpen(false)} />}
+        {qrModalOpen && (
+          <QrModal
+            open={qrModalOpen}
+            onClose={() => setQrModalOpen(false)}
+            onOpenFullReader={() => {
+              if (window.location.pathname !== '/qr-reader') {
+                window.history.pushState({}, '', '/qr-reader');
+                setSeoConfig(getSeoRoute('/qr-reader'));
+              }
+              setActiveTab('drop-zone');
+            }}
+            onSendToDownloader={(url) => {
+              setPrefillDownloadUrl(url);
+              if (window.location.pathname !== '/') {
+                window.history.pushState({}, '', '/');
+                setSeoConfig(getSeoRoute('/'));
+              }
+              setActiveTab('drop-zone');
+              setDropStage('home');
+            }}
+          />
+        )}
 
         {recordModalOpen && (
           <MediaCaptureModal
