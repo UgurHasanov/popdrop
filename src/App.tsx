@@ -73,6 +73,9 @@ const QrReaderView = lazy(() =>
 const HelperSetupModal = lazy(() =>
   import('./components/HelperSetupModal').then((m) => ({ default: m.HelperSetupModal }))
 );
+const DesktopUpdaterBanner = lazy(() =>
+  import('./components/DesktopUpdaterBanner').then((m) => ({ default: m.DesktopUpdaterBanner }))
+);
 
 const LazyFallback: React.FC<{ label?: string }> = ({ label = 'Loading module...' }) => (
   <div className="w-full max-w-md mx-auto rounded-xl bg-surface-card/90 border border-outline-subtle p-6 shadow-sm flex items-center justify-center gap-3 text-on-surface-variant">
@@ -1363,6 +1366,12 @@ export const App: React.FC = () => {
             initialReason={helperSetupReason}
             onClose={() => setHelperSetupOpen(false)}
             onHealthChange={(h) => setHelperOnline(Boolean(h?.ok))}
+          />
+        )}
+
+        {typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window && (
+          <DesktopUpdaterBanner
+            hasActiveJobs={jobs.some((j) => j.status === 'running' || j.status === 'queued')}
           />
         )}
       </Suspense>

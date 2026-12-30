@@ -35,6 +35,8 @@ export const HelperSetupModal: React.FC<HelperSetupModalProps> = ({
   const [checking, setChecking] = useState(false);
   const [lastChecked, setLastChecked] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [ytUpdateOutput, setYtUpdateOutput] = useState<string | null>(null);
+  const [ytUpdating, setYtUpdating] = useState(false);
 
   const desktopMode = isTauriDesktop();
 
@@ -243,6 +245,11 @@ export const HelperSetupModal: React.FC<HelperSetupModalProps> = ({
               label={`1. Install FFmpeg (includes ffprobe) & yt-dlp (${osTab === 'windows' ? 'winget' : 'Homebrew'})`}
               cmd={installCmd}
             />
+            {osTab === 'windows' && (
+              <p className="font-mono text-[10px] text-on-surface-variant -mt-1.5 px-1">
+                After <code className="text-on-surface">winget install</code>, open a <strong>new</strong> PowerShell terminal so <code className="text-on-surface">PATH</code> refreshes.
+              </p>
+            )}
             <CopyRow
               id="start"
               label="2. Start the loopback helper inside the PopDrop folder"
@@ -260,8 +267,60 @@ export const HelperSetupModal: React.FC<HelperSetupModalProps> = ({
             />
           </div>
         ) : (
-          <div className="rounded-xl bg-surface border border-outline-subtle p-4 text-xs text-on-surface-variant">
-            Desktop binary management (PATH detection, custom binary picker, and verified updates) plugs in automatically under Tauri 2 (Phase 6).
+          <div className="rounded-xl bg-surface border border-outline-subtle p-4 flex flex-col gap-3 text-xs text-on-surface-variant">
+            <p>
+              Desktop binary management: configure custom <code className="text-on-surface">ffmpeg</code> / <code className="text-on-surface">yt-dlp</code> paths or update <code className="text-on-surface">yt-dlp</code> independently of app binary updates.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const mod = await import('../services/desktopBridge');
+                  const p = await mod.pickBinaryPath('ffmpeg');
+                  if (p) runCheck();
+                }}
+                className="px-3 py-1.5 rounded-full bg-surface-card border border-outline-subtle font-label text-on-surface hover:bg-surface-muted"
+              >
+                Pick ffmpeg Path
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const mod = await import('../services/desktopBridge');
+                  const p = await mod.pickBinaryPath('yt-dlp');
+                  if (p) runCheck();
+                }}
+                className="px-3 py-1.5 rounded-full bg-surface-card border border-outline-subtle font-label text-on-surface hover:bg-surface-muted"
+              >
+                Pick yt-dlp Path
+              </button>
+              <button
+                type="button"
+                disabled={ytUpdating}
+                onClick={async () => {
+                  setYtUpdating(true);
+                  setYtUpdateOutput('Running yt-dlp -U...');
+                  try {
+                    const mod = await import('../services/desktopBridge');
+                    const res = await mod.updateYtDlpDesktop();
+                    setYtUpdateOutput(res.output || (res.ok ? 'Updated.' : 'Update failed.'));
+                    runCheck();
+                  } catch (err) {
+                    setYtUpdateOutput(String(err));
+                  } finally {
+                    setYtUpdating(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-full bg-coral-tint text-on-coral-tint font-label disabled:opacity-50"
+              >
+                {ytUpdating ? 'Updating yt-dlp...' : 'Update yt-dlp'}
+              </button>
+            </div>
+            {ytUpdateOutput && (
+              <pre className="font-mono text-[10px] bg-surface-card border border-outline-subtle rounded-lg p-2.5 whitespace-pre-wrap max-h-28 overflow-y-auto text-on-surface">
+                {ytUpdateOutput}
+              </pre>
+            )}
           </div>
         )}
 

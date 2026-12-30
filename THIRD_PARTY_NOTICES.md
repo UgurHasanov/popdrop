@@ -24,3 +24,15 @@ This document records attribution notices for key third-party libraries bundled 
 
 - **`sql.js`** (`sql-wasm.wasm`) — **MIT License**
 - **`fonteditor-core` / `wawoff2`** (`woff2.wasm`) — **MIT License** (WOFF2 reference under MIT)
+
+## Desktop Shell (Tauri 2 — Phase 6)
+
+All Tauri packages and Rust crates below are dual-licensed under **MIT OR Apache-2.0**:
+
+- **`@tauri-apps/cli`** (`2.13.1`, devDependency) — **MIT OR Apache-2.0**
+- **`@tauri-apps/api`** (`2.13.0`) — **MIT OR Apache-2.0**
+- **`@tauri-apps/plugin-opener`** (`2.7.3`) — **MIT OR Apache-2.0**
+- **`@tauri-apps/plugin-dialog`** (`2.9.0`) — **MIT OR Apache-2.0**
+- **`@tauri-apps/plugin-updater`** (`2.14.1`) — **MIT OR Apache-2.0**
+- **`@tauri-apps/plugin-process`** (`2.4.0`) — **MIT OR Apache-2.0**
+- Copyright (c) Tauri Programme within The Commons Conservancy — https://github.com/tauri-apps/tauri

@@ -317,6 +317,31 @@ function classifyYtDlpError(stderr, exitCode) {
   };
 }
 
+async function cleanupTempDir(dir) {
+  if (!dir) return;
+  try {
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 });
+  } catch {
+    // Best-effort cleanup on Windows after process exits
+  }
+}
+
+function killChildTree(child) {
+  if (!child || child.killed) return;
+  try {
+    if (process.platform === 'win32' && child.pid) {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+    } else {
+      child.kill('SIGTERM');
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function runYtDlp(args, { timeoutMs = 120000, maxStdoutBytes = 512 * 1024, signal } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(toolStatus.ytDlpPath, args, {
@@ -337,29 +362,20 @@ function runYtDlp(args, { timeoutMs = 120000, maxStdoutBytes = 512 * 1024, signa
     };
 
     const onAbort = () => {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
-      finish(new Error('Request cancelled by client'));
+      killChildTree(child);
     };
 
     if (signal) {
       if (signal.aborted) {
         onAbort();
+        finish(new Error('Request cancelled by client'));
         return;
       }
       signal.addEventListener('abort', onAbort, { once: true });
     }
 
     const timer = setTimeout(() => {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
-      finish(new Error('Download timed out after 120 seconds.'));
+      killChildTree(child);
     }, timeoutMs);
 
     child.stdout.on('data', (d) => {
@@ -789,11 +805,19 @@ const server = http.createServer(async (req, res) => {
             'X-PopDrop-Filename': safeName,
           });
           const stream = fsSync.createReadStream(filePath);
-          const cleanupTmp = () => fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+          const cleanupTmp = () => {
+            cleanupTempDir(tmpDir);
+          };
           stream.on('close', cleanupTmp);
           stream.on('error', () => {
             cleanupTmp();
             if (!res.writableEnded) res.end();
+          });
+          res.on('close', () => {
+            if (!res.writableEnded) {
+              stream.destroy();
+              cleanupTmp();
+            }
           });
           stream.pipe(res);
           return;
@@ -810,7 +834,7 @@ const server = http.createServer(async (req, res) => {
           });
         } finally {
           if (!cleanupDeferred) {
-            await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+            await cleanupTempDir(tmpDir);
           }
         }
       }
@@ -967,25 +991,28 @@ const server = http.createServer(async (req, res) => {
           windowsHide: true,
         });
         let stderr = '';
+        let aborted = false;
         const onAbort = () => {
-          try {
-            child.kill('SIGTERM');
-          } catch {
-            // ignore
-          }
-          reject(Object.assign(new Error('Transcode cancelled'), { aborted: true }));
+          aborted = true;
+          killChildTree(child);
         };
+        if (abortCtrl.signal.aborted) {
+          onAbort();
+          reject(Object.assign(new Error('Transcode cancelled'), { aborted: true }));
+          return;
+        }
         abortCtrl.signal.addEventListener('abort', onAbort, { once: true });
         child.stderr.on('data', (d) => {
           if (stderr.length < 32000) stderr += d.toString('utf8');
         });
         child.on('error', (err) => {
           abortCtrl.signal.removeEventListener('abort', onAbort);
-          reject(err);
+          reject(aborted ? Object.assign(new Error('Transcode cancelled'), { aborted: true }) : err);
         });
         child.on('close', (code) => {
           abortCtrl.signal.removeEventListener('abort', onAbort);
-          if (code === 0) resolve();
+          if (aborted) reject(Object.assign(new Error('Transcode cancelled'), { aborted: true }));
+          else if (code === 0) resolve();
           else reject(Object.assign(new Error(`ffmpeg exited ${code}`), { stderr }));
         });
       });
@@ -993,10 +1020,33 @@ const server = http.createServer(async (req, res) => {
     try {
       const writeStream = fsSync.createWriteStream(inPath);
       await new Promise((resolve, reject) => {
+        const onAbortReq = () => {
+          writeStream.destroy();
+          reject(Object.assign(new Error('Transcode cancelled'), { aborted: true }));
+        };
+        if (abortCtrl.signal.aborted) {
+          onAbortReq();
+          return;
+        }
+        abortCtrl.signal.addEventListener('abort', onAbortReq, { once: true });
         req.pipe(writeStream);
-        writeStream.on('finish', resolve);
-        writeStream.on('error', reject);
-        req.on('error', reject);
+        writeStream.on('finish', () => {
+          abortCtrl.signal.removeEventListener('abort', onAbortReq);
+          resolve();
+        });
+        writeStream.on('close', () => {
+          if (abortCtrl.signal.aborted) {
+            reject(Object.assign(new Error('Transcode cancelled'), { aborted: true }));
+          }
+        });
+        writeStream.on('error', (err) => {
+          abortCtrl.signal.removeEventListener('abort', onAbortReq);
+          reject(err);
+        });
+        req.on('error', (err) => {
+          abortCtrl.signal.removeEventListener('abort', onAbortReq);
+          reject(err);
+        });
       });
 
       const isAudioOut = ['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a', 'opus'].includes(targetFmt);
@@ -1060,7 +1110,10 @@ const server = http.createServer(async (req, res) => {
       try {
         await runFfmpeg(buildArgs(gpuEnc));
       } catch (err) {
-        if (err?.aborted) return;
+        if (err?.aborted) {
+          await cleanupTempDir(tmpDir);
+          return;
+        }
         if (gpuEnc !== 'cpu' && gpuEnc !== 'copy') {
           // Safe automatic CPU fallback if driver/GPU rejects NVENC or VideoToolbox
           usedEncoder = 'cpu';
@@ -1098,16 +1151,24 @@ const server = http.createServer(async (req, res) => {
         'X-PopDrop-Encoder': usedEncoder,
       });
       const stream = fsSync.createReadStream(outPath);
-      const clean = () => fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+      const clean = () => {
+        cleanupTempDir(tmpDir);
+      };
       stream.on('close', clean);
       stream.on('error', () => {
         clean();
         if (!res.writableEnded) res.end();
       });
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          stream.destroy();
+          clean();
+        }
+      });
       stream.pipe(res);
       return;
     } catch (err) {
-      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+      await cleanupTempDir(tmpDir);
       if (err?.aborted) return;
       return sendJson(req, res, 500, {
         error: `ffmpeg transcode failed: ${err?.stderr?.slice(-240) || err?.message || String(err)}`,
