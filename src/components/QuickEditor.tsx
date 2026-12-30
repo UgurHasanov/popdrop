@@ -292,6 +292,8 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
       handleDataAction('md-html');
     } else if (initialTool === 'pdf-to-docx') {
       handlePdfToDocx();
+    } else if (initialTool === 'pdf-to-images') {
+      handlePdfToImages();
     } else if (initialTool === 'tabular-xlsx') {
       handleTabularToXlsx();
     } else if (initialTool === 'tabular-sqlite') {

@@ -153,7 +153,24 @@ export async function mergePdfs(blobs: Blob[]): Promise<Blob> {
   return new Blob([saved.buffer as ArrayBuffer], { type: 'application/pdf' });
 }
 
-export async function imagesToPdf(blobs: Blob[], dpi = 150): Promise<Blob> {
+export interface ImagesToPdfOptions {
+  dpi?: number;
+  pageSize?: 'fit' | 'a4' | 'letter';
+  orientation?: 'auto' | 'portrait' | 'landscape';
+  marginPt?: number;
+}
+
+export async function imagesToPdf(
+  blobs: Blob[],
+  dpiOrOpts: number | ImagesToPdfOptions = 150
+): Promise<Blob> {
+  const opts: ImagesToPdfOptions =
+    typeof dpiOrOpts === 'number' ? { dpi: dpiOrOpts } : dpiOrOpts;
+  const dpi = opts.dpi ?? 150;
+  const pageSize = opts.pageSize ?? 'fit';
+  const orientation = opts.orientation ?? 'auto';
+  const marginPt = opts.marginPt ?? 0;
+
   const doc = await PDFDocument.create();
   const ptPerInch = 72;
 
@@ -175,31 +192,118 @@ export async function imagesToPdf(blobs: Blob[], dpi = 150): Promise<Blob> {
     const pngBlob = await new Promise<Blob>((res) => canvas.toBlob((b) => res(b!), 'image/png'));
     const embedded = await doc.embedPng(await pngBlob.arrayBuffer());
 
-    const widthPt = (canvas.width / dpi) * ptPerInch;
-    const heightPt = (canvas.height / dpi) * ptPerInch;
-    const page = doc.addPage([widthPt, heightPt]);
-    page.drawImage(embedded, { x: 0, y: 0, width: widthPt, height: heightPt });
+    const rawW = (canvas.width / dpi) * ptPerInch;
+    const rawH = (canvas.height / dpi) * ptPerInch;
+
+    if (pageSize === 'fit') {
+      const page = doc.addPage([rawW + marginPt * 2, rawH + marginPt * 2]);
+      page.drawImage(embedded, { x: marginPt, y: marginPt, width: rawW, height: rawH });
+    } else {
+      const baseW = pageSize === 'letter' ? 612 : 595.28;
+      const baseH = pageSize === 'letter' ? 792 : 841.89;
+      const isLandscape =
+        orientation === 'landscape' || (orientation === 'auto' && rawW > rawH);
+      const pW = isLandscape ? baseH : baseW;
+      const pH = isLandscape ? baseW : baseH;
+      const availW = Math.max(36, pW - marginPt * 2);
+      const availH = Math.max(36, pH - marginPt * 2);
+      const scale = Math.min(availW / rawW, availH / rawH);
+      const drawW = rawW * scale;
+      const drawH = rawH * scale;
+      const page = doc.addPage([pW, pH]);
+      page.drawImage(embedded, {
+        x: (pW - drawW) / 2,
+        y: (pH - drawH) / 2,
+        width: drawW,
+        height: drawH,
+      });
+    }
   }
 
   const saved = await doc.save();
   return new Blob([saved.buffer as ArrayBuffer], { type: 'application/pdf' });
 }
 
-export async function pdfToImages(blob: Blob): Promise<Blob[]> {
+export interface PdfToImagesOptions {
+  format?: 'png' | 'jpeg' | 'webp';
+  dpi?: number;
+  quality?: number;
+}
+
+export async function pdfToImages(
+  blob: Blob,
+  options: PdfToImagesOptions = {}
+): Promise<Blob[]> {
+  const format = options.format ?? 'png';
+  const dpi = options.dpi ?? 108;
+  const quality = options.quality ?? 0.9;
+  const scale = dpi / 72;
+  const mime =
+    format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
+
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
   const images: Blob[] = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
-    const viewport = page.getViewport({ scale: 1.5 });
+    const viewport = page.getViewport({ scale });
     const canvas = document.createElement('canvas');
     canvas.width = viewport.width;
     canvas.height = viewport.height;
-    await page.render({ canvasContext: canvas.getContext('2d')!, viewport, canvas }).promise;
-    const png = await new Promise<Blob>((res) => canvas.toBlob((b) => res(b!), 'image/png'));
-    images.push(png);
+    const ctx = canvas.getContext('2d')!;
+    if (format === 'jpeg') {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+    const out = await new Promise<Blob>((res) =>
+      canvas.toBlob((b) => res(b!), mime, quality)
+    );
+    images.push(out);
   }
   return images;
+}
+
+export async function stripPdfMetadata(blob: Blob): Promise<Blob> {
+  const bytes = await blob.arrayBuffer();
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  doc.setTitle('');
+  doc.setAuthor('');
+  doc.setSubject('');
+  doc.setKeywords([]);
+  doc.setCreator('');
+  doc.setProducer('');
+  const saved = await doc.save();
+  return new Blob([saved.buffer as ArrayBuffer], { type: 'application/pdf' });
+}
+
+export async function pdfToMarkdown(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+  const sections: string[] = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent();
+    const lines = new Map<number, { text: string; maxFs: number }>();
+    for (const item of content.items as Array<{ str?: string; transform?: number[] }>) {
+      if (!item.str || !item.str.trim()) continue;
+      const tr = item.transform || [12, 0, 0, 12, 0, 0];
+      const yKey = Math.round(tr[5] / 4) * 4;
+      const fs = Math.hypot(tr[0], tr[1]) || 11;
+      const prev = lines.get(yKey);
+      if (prev) {
+        prev.text += (prev.text.endsWith(' ') ? '' : ' ') + item.str.trim();
+        prev.maxFs = Math.max(prev.maxFs, fs);
+      } else {
+        lines.set(yKey, { text: item.str.trim(), maxFs: fs });
+      }
+    }
+    const sorted = Array.from(lines.entries())
+      .sort((a, b) => b[0] - a[0])
+      .map(([, v]) => (v.maxFs >= 15.5 ? `## ${v.text}` : v.text));
+    if (sorted.length > 0) sections.push(sorted.join('\n\n'));
+  }
+  return sections.join('\n\n---\n\n');
 }
 
 export async function textOrMarkdownToPdf(text: string, title = 'PopDrop Document'): Promise<Blob> {

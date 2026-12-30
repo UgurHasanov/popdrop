@@ -34,6 +34,7 @@ import {
 } from './config/monetization';
 import { getSeoRoute, type SeoRouteConfig } from './config/seoRoutes';
 import type { CatalogTool } from './config/toolCatalog';
+import { HELPER_BASE_URL, probeHelperHealth } from './services/engineAdapter';
 
 // Lazy-loaded heavy views & modals (keeps initial Home shell ultra-fast)
 const QuickEditor = lazy(() =>
@@ -132,17 +133,14 @@ export const App: React.FC = () => {
     listHistoryEntries().then(setHistory);
   }, []);
 
-  // Check local desktop helper health with 1.5s timeout
+  // Check local desktop helper health with 1.5s timeout via centralized Engine Adapter
   useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 1500);
-    fetch('http://localhost:8787/api/health', { signal: controller.signal })
-      .then((r) => setHelperOnline(r.ok))
-      .catch(() => setHelperOnline(false))
-      .finally(() => window.clearTimeout(timer));
+    let active = true;
+    probeHelperHealth(1500).then((health) => {
+      if (active) setHelperOnline(Boolean(health?.ok));
+    });
     return () => {
-      controller.abort();
-      window.clearTimeout(timer);
+      active = false;
     };
   }, []);
 
@@ -441,7 +439,7 @@ export const App: React.FC = () => {
     });
     const timer = window.setTimeout(() => controller.abort(), 125000);
     try {
-      const resp = await fetch('http://localhost:8787/api/grab', {
+      const resp = await fetch(`${HELPER_BASE_URL}/api/grab`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

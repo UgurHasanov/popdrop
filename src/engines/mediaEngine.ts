@@ -1,11 +1,40 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile, toBlobURL } from '@ffmpeg/util';
+import { chooseMediaEngine, transcodeViaNativeHelper } from '../services/engineAdapter';
 
 let ffmpegInstance: FFmpeg | null = null;
 let ffmpegLoading: Promise<FFmpeg> | null = null;
 let activeFfmpegProgress: ((pct: number) => void) | null = null;
 
-export type MediaFormat = 'mp4' | 'mov' | 'webm' | 'mkv' | 'mp3' | 'wav' | 'aac' | 'flac' | 'ogg' | 'm4a' | 'gif';
+export type MediaFormat =
+  | 'mp4'
+  | 'mov'
+  | 'webm'
+  | 'mkv'
+  | 'mp3'
+  | 'wav'
+  | 'aac'
+  | 'flac'
+  | 'ogg'
+  | 'm4a'
+  | 'opus'
+  | 'gif';
+
+/**
+ * Terminates the active ffmpeg.wasm worker cleanly so Cancel truly stops running encodes.
+ */
+export function cancelActiveMediaJob(): void {
+  activeFfmpegProgress = null;
+  if (ffmpegInstance) {
+    try {
+      ffmpegInstance.terminate();
+    } catch {
+      // ignore
+    }
+    ffmpegInstance = null;
+    ffmpegLoading = null;
+  }
+}
 
 function makeJobId(): string {
   return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -97,17 +126,60 @@ export async function transcodeOrTrimMedia(
     muteVideo?: boolean;
     speed?: number;
     audioFade?: boolean;
+    bitrate?: string;
+    sampleRate?: number;
+    channels?: 1 | 2;
+    maxWidth?: number;
+    gifFps?: number;
+    gifLoop?: number;
+    gifPalette?: boolean;
+    losslessCopy?: boolean;
+    useGpu?: boolean;
+    signal?: AbortSignal;
     onProgress?: (pct: number) => void;
+    onEngineSelected?: (label: string) => void;
   }
 ): Promise<Blob> {
-  // Fast WebAudio WAV fallback if trimming/cleaning audio to WAV without waiting for FFmpeg WASM
   const extIn = inputName.split('.').pop()?.toLowerCase() || 'mp4';
+
+  // Prefer Native Helper automatically for large files (>150 MB) or lossless stream-copy trim
+  const chosen = chooseMediaEngine(blob.size, { requireLosslessCopy: options.losslessCopy });
+  options.onEngineSelected?.(chosen.label);
+  if (chosen.engine === 'native-helper') {
+    const res = await transcodeViaNativeHelper(blob, inputName, {
+      format: options.format,
+      startSec: options.startSec,
+      endSec: options.endSec,
+      bitrate: options.bitrate,
+      sampleRate: options.sampleRate,
+      channels: options.channels,
+      maxWidth: options.maxWidth ?? (options.sticker512 ? 512 : undefined),
+      fps: options.gifFps,
+      mute: options.muteVideo,
+      losslessCopy: options.losslessCopy,
+      useGpu: options.useGpu,
+      signal: options.signal,
+    });
+    options.onEngineSelected?.(
+      res.encoder === 'h264_nvenc'
+        ? 'Local Helper • NVENC'
+        : res.encoder === 'h264_videotoolbox'
+          ? 'Local Helper • VideoToolbox'
+          : 'Local Helper • CPU'
+    );
+    options.onProgress?.(100);
+    return res.blob;
+  }
+
+  // Fast WebAudio WAV fallback if trimming/cleaning audio to WAV without waiting for FFmpeg WASM
   if (
     options.format === 'wav' &&
     ['wav', 'mp3', 'ogg', 'm4a', 'webm'].includes(extIn) &&
     !options.sticker512 &&
     (!options.speed || options.speed === 1) &&
-    !options.audioFade
+    !options.audioFade &&
+    !options.sampleRate &&
+    !options.channels
   ) {
     try {
       return await processAudioViaWebAudio(blob, options.startSec, options.endSec, options.voiceClean);
@@ -115,6 +187,12 @@ export async function transcodeOrTrimMedia(
       // fall through to FFmpeg WASM
     }
   }
+
+  if (options.signal?.aborted) {
+    throw new DOMException('Media job cancelled', 'AbortError');
+  }
+  const onAbort = () => cancelActiveMediaJob();
+  options.signal?.addEventListener('abort', onAbort, { once: true });
 
   const ffmpeg = await getFFmpeg();
   const safeExtIn = extIn.replace(/[^a-z0-9]/g, '') || 'mp4';
@@ -137,18 +215,28 @@ export async function transcodeOrTrimMedia(
     }
 
     const speed = options.speed ?? 1;
-    const isAudioOut = ['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a'].includes(options.format);
+    const isAudioOut = ['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a', 'opus'].includes(options.format);
     const needsTrim = Boolean(
       (options.startSec && options.startSec > 0) || options.endSec !== undefined
     );
 
     if (options.format === 'gif') {
-      const scale = options.sticker512 ? 'scale=512:512:force_original_aspect_ratio=decrease' : 'scale=480:-1:flags=lanczos';
+      const fps = options.gifFps ?? 12;
+      const loop = options.gifLoop ?? 0;
+      const scale = options.sticker512
+        ? 'scale=512:512:force_original_aspect_ratio=decrease'
+        : `scale=${options.maxWidth ?? 480}:-1:flags=lanczos`;
       const spdFilter = speed !== 1 ? `,setpts=${(1 / speed).toFixed(3)}*PTS` : '';
-      args.push('-vf', `fps=12,${scale}${spdFilter}`, '-loop', '0');
-    } else if (options.muteVideo && !isAudioOut && speed === 1 && !needsTrim) {
+      const vf = options.gifPalette
+        ? `fps=${fps},${scale}${spdFilter},split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`
+        : `fps=${fps},${scale}${spdFilter}`;
+      args.push('-vf', vf, '-loop', String(loop));
+    } else if (options.muteVideo && !isAudioOut && speed === 1 && !needsTrim && !options.maxWidth) {
       // Instant lossless audio track strip
       args.push('-c:v', 'copy', '-an');
+    } else if (options.losslessCopy && !isAudioOut && speed === 1 && !options.maxWidth) {
+      args.push('-c', 'copy');
+      if (options.muteVideo) args.push('-an');
     } else {
       const vFilters: string[] = [];
       const aFilters: string[] = [];
@@ -156,6 +244,9 @@ export async function transcodeOrTrimMedia(
       if (speed !== 1) {
         if (!isAudioOut) vFilters.push(`setpts=${(1 / speed).toFixed(3)}*PTS`);
         aFilters.push(`atempo=${speed}`);
+      }
+      if (options.maxWidth && !isAudioOut) {
+        vFilters.push(`scale='min(${options.maxWidth},iw)':-2`);
       }
       if (options.voiceClean) {
         aFilters.push('loudnorm=I=-16:TP=-1.5:LRA=11,silenceremove=start_periods=1:start_threshold=-40dB');
@@ -171,13 +262,20 @@ export async function transcodeOrTrimMedia(
       if (vFilters.length > 0) args.push('-vf', vFilters.join(','));
       if (options.muteVideo) {
         args.push('-an');
-      } else if (aFilters.length > 0) {
-        args.push('-af', aFilters.join(','));
+      } else {
+        if (aFilters.length > 0) args.push('-af', aFilters.join(','));
+        if (options.format === 'opus') args.push('-c:a', 'libopus');
+        if (options.bitrate) args.push('-b:a', options.bitrate);
+        if (options.sampleRate) args.push('-ar', String(options.sampleRate));
+        if (options.channels) args.push('-ac', String(options.channels));
       }
     }
 
     args.push('-y', outFile);
     await ffmpeg.exec(args);
+    if (options.signal?.aborted) {
+      throw new DOMException('Media job cancelled', 'AbortError');
+    }
     const data = await ffmpeg.readFile(outFile);
     const mimeMap: Record<MediaFormat, string> = {
       mp4: 'video/mp4',
@@ -190,13 +288,17 @@ export async function transcodeOrTrimMedia(
       flac: 'audio/flac',
       ogg: 'audio/ogg',
       m4a: 'audio/mp4',
+      opus: 'audio/ogg; codecs=opus',
       gif: 'image/gif',
     };
     return new Blob([new Uint8Array(data as Uint8Array).buffer], { type: mimeMap[options.format] });
   } finally {
+    options.signal?.removeEventListener('abort', onAbort);
     activeFfmpegProgress = null;
-    await ffmpeg.deleteFile(inFile).catch(() => {});
-    await ffmpeg.deleteFile(outFile).catch(() => {});
+    if (ffmpegInstance) {
+      await ffmpeg.deleteFile(inFile).catch(() => {});
+      await ffmpeg.deleteFile(outFile).catch(() => {});
+    }
   }
 }
 

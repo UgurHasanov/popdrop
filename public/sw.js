@@ -24,7 +24,22 @@ self.addEventListener('fetch', (event) => {
   // Never intercept Vercel Analytics, local helper API, or Vite dev internals
   if (url.pathname.startsWith('/_vercel/') || url.pathname.startsWith('/api/')) return;
 
-  // Network-first so fresh deployments & lazy chunks always resolve cleanly; cache fallback when offline
+  // Network-first for HTML navigations and assets so fresh deploys never serve stale index.html / missing chunk hashes
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((resp) => {
+          if (resp.ok && resp.type === 'basic') {
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone)).catch(() => {});
+          }
+          return resp;
+        })
+        .catch(() => caches.match('/index.html').then((cached) => cached || Response.error()))
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(event.request)
       .then((resp) => {

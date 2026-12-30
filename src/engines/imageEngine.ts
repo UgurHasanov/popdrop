@@ -719,6 +719,31 @@ export async function runOCR(
 }
 
 
+export async function targetSizeCompress(
+  blob: Blob,
+  format: 'jpg' | 'webp' | 'avif',
+  targetBytes: number,
+  baseOpts: Omit<ImageProcessOptions, 'format' | 'quality'> = {}
+): Promise<{ blob: Blob; width: number; height: number; qualityUsed: number }> {
+  let low = 0.08;
+  let high = 0.96;
+  let best: { blob: Blob; width: number; height: number; qualityUsed: number } | null = null;
+  for (let i = 0; i < 7; i++) {
+    const mid = (low + high) / 2;
+    const res = await processImage(blob, { ...baseOpts, format, quality: mid });
+    if (res.blob.size <= targetBytes) {
+      best = { ...res, qualityUsed: Math.round(mid * 100) };
+      low = mid;
+    } else {
+      if (!best || res.blob.size < best.blob.size) {
+        best = { ...res, qualityUsed: Math.round(mid * 100) };
+      }
+      high = mid;
+    }
+  }
+  return best!;
+}
+
 export async function createFaviconBundleZip(blob: Blob): Promise<Blob> {
   const sizes = [16, 32, 180, 512];
   const pngFiles = await Promise.all(

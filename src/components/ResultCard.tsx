@@ -3,6 +3,7 @@ import type { ProcessedResult } from '../types/popdrop';
 import { formatBytes } from '../engines/fileClassifier';
 import { generateQRDataUrl } from '../engines/utilityEngine';
 import { MONETIZATION_CONFIG } from '../config/monetization';
+import { HELPER_BASE_URL } from '../services/engineAdapter';
 
 interface ResultCardProps {
   result: ProcessedResult | null;
@@ -41,7 +42,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
     const setupBeam = async () => {
       try {
         const resp = await fetch(
-          `http://localhost:8787/api/beam?name=${encodeURIComponent(result.outputName)}&type=${encodeURIComponent(
+          `${HELPER_BASE_URL}/api/beam?name=${encodeURIComponent(result.outputName)}&type=${encodeURIComponent(
             result.outputBlob.type || 'application/octet-stream'
           )}`,
           {
