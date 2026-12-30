@@ -129,6 +129,17 @@ export const SEO_ROUTES: Record<string, SeoRouteConfig> = {
     subheadline: 'Inspect tables locally in WASM and export CSV, JSON, SQL, or ZIP.',
     accent: 'teal',
   },
+  '/video-trimmer': {
+    path: '/video-trimmer',
+    title: 'Video & Audio Trimmer (Lossless & Frame-Accurate) — PopDrop',
+    description:
+      'Trim MP4, WebM, MOV, and MP3 files locally with filmstrip thumbnails, audio waveform, exact In/Out timecodes, lossless copy trim, GIF clips, and MP3 extraction.',
+    badge: 'VIDEO • TRIMMER & GIF STUDIO',
+    headline: 'Trim video & audio in seconds',
+    subheadline:
+      'Filmstrip timeline, waveform scrubber, lossless stream-copy trim, GIF clips & MP3 extraction.',
+    accent: 'violet',
+  },
 };
 
 export function getSeoRoute(pathname: string): SeoRouteConfig {

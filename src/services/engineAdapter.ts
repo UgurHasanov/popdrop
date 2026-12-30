@@ -103,6 +103,9 @@ export async function transcodeViaNativeHelper(
     channels?: 1 | 2;
     maxWidth?: number;
     fps?: number;
+    gifLoop?: number;
+    gifPalette?: boolean;
+    voiceClean?: boolean;
     mute?: boolean;
     losslessCopy?: boolean;
     useGpu?: boolean;
@@ -121,6 +124,9 @@ export async function transcodeViaNativeHelper(
   if (params.channels) q.set('ch', String(params.channels));
   if (params.maxWidth) q.set('width', String(params.maxWidth));
   if (params.fps) q.set('fps', String(params.fps));
+  if (params.gifLoop !== undefined) q.set('loop', String(params.gifLoop));
+  if (params.gifPalette !== undefined) q.set('palette', params.gifPalette ? '1' : '0');
+  if (params.voiceClean) q.set('loudnorm', '1');
   if (params.mute) q.set('mute', '1');
   if (params.losslessCopy) q.set('copy', '1');
 
@@ -136,4 +142,18 @@ export async function transcodeViaNativeHelper(
   const outBlob = await resp.blob();
   const encoder = resp.headers.get('X-PopDrop-Encoder') || 'cpu';
   return { blob: outBlob, encoder };
+}
+
+export async function decodeHeicViaHelper(
+  blob: Blob,
+  inputName: string,
+  targetFormat: 'png' | 'jpg' | 'webp' = 'webp',
+  signal?: AbortSignal
+): Promise<Blob> {
+  const { blob: out } = await transcodeViaNativeHelper(blob, inputName, {
+    format: targetFormat,
+    useGpu: false,
+    signal,
+  });
+  return out;
 }

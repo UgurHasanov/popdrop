@@ -142,8 +142,11 @@ export async function transcodeOrTrimMedia(
 ): Promise<Blob> {
   const extIn = inputName.split('.').pop()?.toLowerCase() || 'mp4';
 
-  // Prefer Native Helper automatically for large files (>150 MB) or lossless stream-copy trim
-  const chosen = chooseMediaEngine(blob.size, { requireLosslessCopy: options.losslessCopy });
+  // Prefer Native Helper automatically for large files (>150 MB), lossless stream-copy trim, or explicit GPU encode
+  const preferHelper =
+    options.losslessCopy ||
+    Boolean(options.useGpu && ['mp4', 'mov', 'mkv'].includes(options.format));
+  const chosen = chooseMediaEngine(blob.size, { requireLosslessCopy: preferHelper });
   options.onEngineSelected?.(chosen.label);
   if (chosen.engine === 'native-helper') {
     const res = await transcodeViaNativeHelper(blob, inputName, {
@@ -155,6 +158,9 @@ export async function transcodeOrTrimMedia(
       channels: options.channels,
       maxWidth: options.maxWidth ?? (options.sticker512 ? 512 : undefined),
       fps: options.gifFps,
+      gifLoop: options.gifLoop,
+      gifPalette: options.gifPalette,
+      voiceClean: options.voiceClean,
       mute: options.muteVideo,
       losslessCopy: options.losslessCopy,
       useGpu: options.useGpu,

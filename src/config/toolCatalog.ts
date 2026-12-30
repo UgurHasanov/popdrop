@@ -111,6 +111,7 @@ export const TOOL_CATALOG: CatalogTool[] = [
     accent: 'violet',
     engine: 'helper-recommended',
     tier: 'free',
+    seoPath: '/video-trimmer',
     targetAction: 'open-trim',
     keywords: ['trim', 'cut', 'video', 'audio', 'gif', 'mute', 'speed', 'mp4'],
   },

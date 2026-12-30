@@ -689,14 +689,19 @@ const server = http.createServer(async (req, res) => {
 
   // POST /api/convert-office?name=doc.docx&target=pdf -> optional LibreOffice (soffice) boost
   if (req.method === 'POST' && url.pathname === '/api/convert-office') {
-    if (!toolStatus.libreOfficeAvailable) {
-      return sendJson(req, res, 200, { available: false });
-    }
     const allowedOfficeTargets = new Set(['pdf', 'docx', 'odt', 'txt', 'html']);
+    const allowedOfficeInExts = new Set(['.pdf', '.doc', '.docx', '.odt', '.rtf', '.xls', '.xlsx', '.ods', '.ppt', '.pptx', '.txt', '.html']);
     const rawName = path.basename(url.searchParams.get('name') || 'document.docx').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const rawInExt = path.extname(rawName).toLowerCase();
     const target = (url.searchParams.get('target') || 'pdf').toLowerCase();
     if (!allowedOfficeTargets.has(target)) {
       return sendJson(req, res, 400, { error: `Unsupported office target format: ${target}` });
+    }
+    if (!allowedOfficeInExts.has(rawInExt)) {
+      return sendJson(req, res, 400, { error: `Unsupported office input extension: ${rawInExt || '(none)'}` });
+    }
+    if (!toolStatus.libreOfficeAvailable) {
+      return sendJson(req, res, 200, { available: false });
     }
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -740,15 +745,38 @@ const server = http.createServer(async (req, res) => {
         hint: 'Install with `winget install Gyan.FFmpeg` (Windows) or `brew install ffmpeg` (macOS).',
       });
     }
-    const allowedFormats = new Set(['mp4', 'mov', 'webm', 'mkv', 'mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a', 'opus', 'gif']);
+    const allowedFormats = new Set([
+      'mp4', 'mov', 'webm', 'mkv',
+      'mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a', 'opus',
+      'gif',
+      'png', 'jpg', 'webp',
+    ]);
+    const allowedInExts = new Set([
+      '.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v',
+      '.mp3', '.wav', '.aac', '.flac', '.ogg', '.m4a', '.opus',
+      '.gif', '.heic', '.heif', '.png', '.jpg', '.jpeg', '.webp',
+    ]);
     const targetFmt = (url.searchParams.get('format') || 'mp4').toLowerCase();
     if (!allowedFormats.has(targetFmt)) {
       return sendJson(req, res, 400, { error: `Unsupported output format: ${targetFmt}` });
     }
-    const rawName = path.basename(url.searchParams.get('name') || 'input.mp4').replace(/[^a-zA-Z0-9._-]/g, '_');
-    const rawExt = path.extname(rawName);
-    const inExt = /^\.[a-zA-Z0-9]{1,8}$/.test(rawExt) ? rawExt : '.mp4';
-    const baseName = rawName.slice(0, rawName.length - rawExt.length) || 'output';
+    const rawNameParam = url.searchParams.get('name') || 'input.mp4';
+    const rawExtParam = path.extname(rawNameParam).toLowerCase();
+    const rawName = path.basename(rawNameParam).replace(/[^a-zA-Z0-9._-]/g, '_');
+    if (url.searchParams.has('inExt')) {
+      const explicitIn = url.searchParams.get('inExt') || '';
+      const normExplicit = explicitIn.startsWith('.') ? explicitIn.toLowerCase() : `.${explicitIn.toLowerCase()}`;
+      if (!allowedInExts.has(normExplicit)) {
+        return sendJson(req, res, 400, { error: `Unsupported input extension: ${explicitIn}` });
+      }
+    }
+    const inExt = url.searchParams.has('inExt')
+      ? (url.searchParams.get('inExt').startsWith('.') ? url.searchParams.get('inExt').toLowerCase() : `.${url.searchParams.get('inExt').toLowerCase()}`)
+      : rawExtParam || '.mp4';
+    if (!allowedInExts.has(inExt)) {
+      return sendJson(req, res, 400, { error: `Unsupported input extension: ${inExt}` });
+    }
+    const baseName = rawName.slice(0, rawName.length - path.extname(rawName).length) || 'output';
     const useGpu = url.searchParams.get('gpu') !== 'cpu';
     const startSec = Number(url.searchParams.get('start') || 0);
     const endSec = url.searchParams.get('end') ? Number(url.searchParams.get('end')) : undefined;
@@ -757,6 +785,9 @@ const server = http.createServer(async (req, res) => {
     const channels = Number(url.searchParams.get('ch') || 0);
     const maxWidth = Number(url.searchParams.get('width') || 0);
     const fps = Number(url.searchParams.get('fps') || 0);
+    const gifLoop = url.searchParams.has('loop') ? (url.searchParams.get('loop') === '1' ? '1' : '0') : '0';
+    const gifPalette = url.searchParams.get('palette') !== '0';
+    const voiceClean = url.searchParams.get('loudnorm') === '1';
     const mute = url.searchParams.get('mute') === '1';
     const losslessTrim = url.searchParams.get('copy') === '1';
 
@@ -809,6 +840,7 @@ const server = http.createServer(async (req, res) => {
       });
 
       const isAudioOut = ['mp3', 'wav', 'aac', 'flac', 'ogg', 'm4a', 'opus'].includes(targetFmt);
+      const isImageOut = ['png', 'jpg', 'webp'].includes(targetFmt);
       const buildArgs = (encoder) => {
         const args = ['-hide_banner', '-loglevel', 'error'];
         if (Number.isFinite(startSec) && startSec > 0) args.push('-ss', startSec.toFixed(3));
@@ -816,20 +848,24 @@ const server = http.createServer(async (req, res) => {
         if (endSec && Number.isFinite(endSec) && endSec > startSec) {
           args.push('-t', (endSec - startSec).toFixed(3));
         }
-        if (losslessTrim && !isAudioOut && targetFmt !== 'gif') {
+        if (isImageOut) {
+          args.push('-frames:v', '1');
+          if (maxWidth >= 64 && maxWidth <= 4096) args.push('-vf', `scale='min(${maxWidth},iw)':-1`);
+          if (targetFmt === 'jpg') args.push('-q:v', '2');
+          else if (targetFmt === 'webp') args.push('-q:v', '84');
+        } else if (losslessTrim && !isAudioOut && targetFmt !== 'gif') {
           args.push('-c', 'copy');
           if (mute) args.push('-an');
         } else if (targetFmt === 'gif') {
           const w = maxWidth >= 120 && maxWidth <= 1920 ? maxWidth : 480;
           const f = fps >= 5 && fps <= 30 ? fps : 12;
-          args.push(
-            '-vf',
-            `fps=${f},scale=${w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`,
-            '-loop',
-            '0'
-          );
+          const vf = gifPalette
+            ? `fps=${f},scale=${w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`
+            : `fps=${f},scale=${w}:-1:flags=lanczos`;
+          args.push('-vf', vf, '-loop', gifLoop);
         } else if (isAudioOut) {
           args.push('-vn');
+          if (voiceClean) args.push('-af', 'loudnorm=I=-16:TP=-1.5:LRA=11');
           if (targetFmt === 'opus') args.push('-c:a', 'libopus');
           if (bitrate) args.push('-b:a', bitrate);
           if (sampleRate >= 8000 && sampleRate <= 96000) args.push('-ar', String(sampleRate));
@@ -841,26 +877,31 @@ const server = http.createServer(async (req, res) => {
           else args.push('-c:v', 'libx264', '-preset', 'fast', '-crf', '23');
           if (maxWidth >= 240 && maxWidth <= 3840) args.push('-vf', `scale='min(${maxWidth},iw)':-2`);
           if (mute) args.push('-an');
-          else if (bitrate) args.push('-b:a', bitrate);
+          else {
+            if (voiceClean) args.push('-af', 'loudnorm=I=-16:TP=-1.5:LRA=11');
+            if (bitrate) args.push('-b:a', bitrate);
+          }
         }
         args.push('-y', outPath);
         return args;
       };
 
       const gpuEnc =
-        useGpu && !isAudioOut && (targetFmt === 'mp4' || targetFmt === 'mov' || targetFmt === 'mkv')
-          ? toolStatus.gpuEncoders.nvenc
-            ? 'h264_nvenc'
-            : toolStatus.gpuEncoders.videotoolbox
-              ? 'h264_videotoolbox'
-              : 'cpu'
-          : 'cpu';
+        losslessTrim && !isAudioOut && targetFmt !== 'gif' && !isImageOut
+          ? 'copy'
+          : useGpu && !isAudioOut && (targetFmt === 'mp4' || targetFmt === 'mov' || targetFmt === 'mkv')
+            ? toolStatus.gpuEncoders.nvenc
+              ? 'h264_nvenc'
+              : toolStatus.gpuEncoders.videotoolbox
+                ? 'h264_videotoolbox'
+                : 'cpu'
+            : 'cpu';
       let usedEncoder = gpuEnc;
       try {
         await runFfmpeg(buildArgs(gpuEnc));
       } catch (err) {
         if (err?.aborted) return;
-        if (gpuEnc !== 'cpu') {
+        if (gpuEnc !== 'cpu' && gpuEnc !== 'copy') {
           // Safe automatic CPU fallback if driver/GPU rejects NVENC or VideoToolbox
           usedEncoder = 'cpu';
           await runFfmpeg(buildArgs('cpu'));
@@ -883,6 +924,9 @@ const server = http.createServer(async (req, res) => {
         m4a: 'audio/mp4',
         opus: 'audio/ogg; codecs=opus',
         gif: 'image/gif',
+        png: 'image/png',
+        jpg: 'image/jpeg',
+        webp: 'image/webp',
       };
       const outName = encodeURIComponent(`${baseName}.${targetFmt}`);
       res.writeHead(200, {

@@ -64,6 +64,9 @@ const ProModal = lazy(() =>
 const ShortcutsModal = lazy(() =>
   import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
 );
+const VideoTrimmerView = lazy(() =>
+  import('./components/VideoTrimmerView').then((m) => ({ default: m.VideoTrimmerView }))
+);
 
 const LazyFallback: React.FC<{ label?: string }> = ({ label = 'Loading module...' }) => (
   <div className="w-full max-w-md mx-auto rounded-xl bg-surface-card/90 border border-outline-subtle p-6 shadow-sm flex items-center justify-center gap-3 text-on-surface-variant">
@@ -718,6 +721,14 @@ export const App: React.FC = () => {
     if (action === 'grab-url' && activeFile.sourceUrl) {
       return handleGrabUrl(activeFile.sourceUrl);
     }
+    if (action === 'open-trim' && activeFile.category === 'video') {
+      if (window.location.pathname !== '/video-trimmer') {
+        window.history.pushState({}, '', '/video-trimmer');
+        setSeoConfig(getSeoRoute('/video-trimmer'));
+      }
+      setActiveTab('drop-zone');
+      return;
+    }
 
     setInitialTool(action);
     setDropStage('editor');
@@ -808,6 +819,7 @@ export const App: React.FC = () => {
 
   // Run a Quick Recipe
   const executeRecipe = async (recipe: Recipe, target: PopFile) => {
+    const abortCtrl = new AbortController();
     const jobId = `rec-${Date.now()}`;
     setActiveTab('drop-zone');
     setDropStage('editor');
@@ -822,18 +834,29 @@ export const App: React.FC = () => {
       startedAt: Date.now(),
       originalSize: target.size,
       engineLabel: 'Browser',
+      onCancel: () => abortCtrl.abort(),
     });
     try {
       const { runRecipeOnFile } = await import('./recipes/runner');
-      const res = await runRecipeOnFile(target, recipe, (lbl, pct) => {
-        setProgressText(`${lbl} (${pct}%)`);
-        updateJob(jobId, { stage: lbl, progress: pct });
-      });
+      const res = await runRecipeOnFile(
+        target,
+        recipe,
+        (lbl, pct) => {
+          setProgressText(`${lbl} (${pct}%)`);
+          updateJob(jobId, { stage: lbl, progress: pct });
+        },
+        { signal: abortCtrl.signal }
+      );
       setJobs((prev) => prev.filter((j) => j.id !== jobId));
       await handleResultReady(res);
     } catch (err) {
-      updateJob(jobId, { status: 'failed', stage: 'Failed', error: String(err), endedAt: Date.now() });
-      showToast(`Recipe failed: ${String(err)}`);
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        updateJob(jobId, { status: 'cancelled', stage: 'Cancelled', endedAt: Date.now() });
+        showToast('Recipe cancelled.');
+      } else {
+        updateJob(jobId, { status: 'failed', stage: 'Failed', error: String(err), endedAt: Date.now() });
+        showToast(`Recipe failed: ${String(err)}`);
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -871,6 +894,10 @@ export const App: React.FC = () => {
     if (tool.seoPath && window.location.pathname !== tool.seoPath) {
       window.history.pushState({}, '', tool.seoPath);
       setSeoConfig(getSeoRoute(tool.seoPath));
+    }
+    if (tool.seoPath === '/video-trimmer') {
+      setActiveTab('drop-zone');
+      return;
     }
     if (activeFile) {
       setInitialTool(tool.targetAction);
@@ -967,7 +994,60 @@ export const App: React.FC = () => {
 
       {/* Main Content */}
       <main className="relative z-10 flex-1 flex items-center justify-center w-full max-w-6xl mx-auto px-4 md:px-gutter-xl py-gutter-lg">
-        {activeTab === 'drop-zone' && (
+        {activeTab === 'drop-zone' && seoConfig.path === '/video-trimmer' && (
+          <Suspense fallback={<LazyFallback label="Loading Video Trimmer..." />}>
+            <div className="w-full flex flex-col gap-gutter-lg">
+              <VideoTrimmerView
+                file={activeFile}
+                helperOnline={helperOnline}
+                onSelectVideoFile={(f) => ingestFiles([f])}
+                onResultReady={(res) => handleResultReady(res)}
+                onBackHome={() => {
+                  if (window.location.pathname !== '/') {
+                    window.history.pushState({}, '', '/');
+                    setSeoConfig(getSeoRoute('/'));
+                  }
+                  setDropStage('home');
+                }}
+              />
+              {result && (
+                <ResultCard
+                  result={result}
+                  helperOnline={helperOnline}
+                  isProcessing={isProcessing}
+                  progressText={progressText}
+                  onSaveFile={(res) => downloadBlob(res.outputBlob, res.outputName)}
+                  onCopyOutput={handleCopyOutput}
+                  onBackToWheel={() => {
+                    if (window.location.pathname !== '/') {
+                      window.history.pushState({}, '', '/');
+                      setSeoConfig(getSeoRoute('/'));
+                    }
+                    setDropStage('wheel');
+                  }}
+                  onChainNext={(res) => {
+                    if (window.location.pathname !== '/') {
+                      window.history.pushState({}, '', '/');
+                      setSeoConfig(getSeoRoute('/'));
+                    }
+                    handleChainOutput(res);
+                  }}
+                  onNewFile={() => {
+                    setActiveFile(null);
+                    setResult(null);
+                    if (window.location.pathname !== '/') {
+                      window.history.pushState({}, '', '/');
+                      setSeoConfig(getSeoRoute('/'));
+                    }
+                    setDropStage('home');
+                  }}
+                />
+              )}
+            </div>
+          </Suspense>
+        )}
+
+        {activeTab === 'drop-zone' && seoConfig.path !== '/video-trimmer' && (
           <>
             {dropStage === 'home' && (
               <DropZone
@@ -1022,6 +1102,9 @@ export const App: React.FC = () => {
                       setIsProcessing(busy);
                       if (txt) setProgressText(txt);
                     }}
+                    onRegisterJob={addJob}
+                    onUpdateJob={updateJob}
+                    onDismissJob={(id) => setJobs((prev) => prev.filter((j) => j.id !== id))}
                     onOpenWheel={() => setDropStage('wheel')}
                     onPinToShelf={() => {
                       setShelfFiles((prev) =>
