@@ -29,6 +29,7 @@ interface JobQueueDrawerProps {
   onSaveAllZip: (jobs: PopJob[]) => void;
   onCopyJob: (job: PopJob) => void;
   onChainJob: (job: PopJob) => void;
+  onReportJob?: (job: PopJob) => void;
 }
 
 function formatElapsed(ms: number): string {
@@ -48,6 +49,7 @@ export const JobQueueDrawer: React.FC<JobQueueDrawerProps> = ({
   onSaveAllZip,
   onCopyJob,
   onChainJob,
+  onReportJob,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -230,12 +232,27 @@ export const JobQueueDrawer: React.FC<JobQueueDrawerProps> = ({
                           Chain →
                         </button>
                         <span
-                          title="Reveal in Folder is available in the Desktop App (Phase 6)"
+                          title="Reveal in Folder is available in the PopDrop desktop app"
                           className="px-2 py-1 rounded-full text-[10px] font-mono text-on-surface-variant/60 cursor-help"
                         >
                           Desktop
                         </span>
                       </div>
+                    </div>
+                  )}
+
+                  {job.status === 'failed' && onReportJob && (
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() => onReportJob(job)}
+                        className="px-2.5 py-1 rounded-full bg-coral-tint text-on-coral-tint font-label text-[10px] hover:opacity-85 inline-flex items-center gap-1"
+                      >
+                        <span className="material-symbols-outlined text-xs" aria-hidden="true">
+                          bug_report
+                        </span>
+                        Report
+                      </button>
                     </div>
                   )}
                 </div>

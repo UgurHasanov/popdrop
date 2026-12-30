@@ -11,6 +11,7 @@ interface HelperSetupModalProps {
   initialReason?: string | null;
   onClose: () => void;
   onHealthChange?: (health: HelperHealth | null) => void;
+  onOpenFeedback?: (tool?: string, error?: string) => void;
 }
 
 type OsTab = 'windows' | 'macos';
@@ -28,6 +29,7 @@ export const HelperSetupModal: React.FC<HelperSetupModalProps> = ({
   initialReason,
   onClose,
   onHealthChange,
+  onOpenFeedback,
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [osTab, setOsTab] = useState<OsTab>(detectDefaultOs);
@@ -341,7 +343,21 @@ export const HelperSetupModal: React.FC<HelperSetupModalProps> = ({
         </div>
       </div>
 
-      <div className="px-5 py-3.5 border-t border-outline-subtle bg-surface flex items-center justify-end gap-2">
+      <div className="px-5 py-3.5 border-t border-outline-subtle bg-surface flex flex-wrap items-center justify-between gap-2">
+        {onOpenFeedback ? (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenFeedback('Local Helper Setup Wizard', online ? undefined : 'Local helper offline');
+            }}
+            className="font-label text-xs text-on-surface-variant hover:text-primary underline underline-offset-2"
+          >
+            Still stuck? Report issue
+          </button>
+        ) : (
+          <span />
+        )}
         <button
           type="button"
           onClick={onClose}

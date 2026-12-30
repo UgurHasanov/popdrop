@@ -76,6 +76,9 @@ const HelperSetupModal = lazy(() =>
 const DesktopUpdaterBanner = lazy(() =>
   import('./components/DesktopUpdaterBanner').then((m) => ({ default: m.DesktopUpdaterBanner }))
 );
+const FeedbackModal = lazy(() =>
+  import('./components/FeedbackModal').then((m) => ({ default: m.FeedbackModal }))
+);
 
 const LazyFallback: React.FC<{ label?: string }> = ({ label = 'Loading module...' }) => (
   <div className="w-full max-w-md mx-auto rounded-xl bg-surface-card/90 border border-outline-subtle p-6 shadow-sm flex items-center justify-center gap-3 text-on-surface-variant">
@@ -123,6 +126,8 @@ export const App: React.FC = () => {
   const [helperOnline, setHelperOnline] = useState(false);
   const [helperSetupOpen, setHelperSetupOpen] = useState(false);
   const [helperSetupReason, setHelperSetupReason] = useState<string | null>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackContext, setFeedbackContext] = useState<{ tool?: string; error?: string }>({});
   const [prefillDownloadUrl, setPrefillDownloadUrl] = useState<string>('');
   const [seoConfig, setSeoConfig] = useState<SeoRouteConfig>(() =>
     getSeoRoute(typeof window !== 'undefined' ? window.location.pathname : '/')
@@ -777,6 +782,11 @@ export const App: React.FC = () => {
       setHelperSetupOpen(true);
       return;
     }
+    if (route.targetAction === 'open-feedback-modal') {
+      setFeedbackContext({});
+      setFeedbackOpen(true);
+      return;
+    }
     if (!activeFile) {
       showToast('Drop or paste a file first, then run any route via Ctrl+K.');
       return;
@@ -1006,6 +1016,10 @@ export const App: React.FC = () => {
           setDropStage('home');
         }}
         onOpenCommandPalette={() => setCmdPaletteOpen(true)}
+        onOpenFeedback={() => {
+          setFeedbackContext({});
+          setFeedbackOpen(true);
+        }}
         isPro={isPro}
         onOpenProModal={() => openProModal()}
         historyCount={history.length}
@@ -1298,6 +1312,16 @@ export const App: React.FC = () => {
         onChainJob={(job) => {
           if (job.result) handleChainOutput(job.result);
         }}
+        onReportJob={(job) => {
+          setFeedbackContext({
+            tool:
+              job.engineLabel === 'Local Helper'
+                ? 'Local Video/Media Downloader (Helper)'
+                : 'General / App Shell',
+            error: job.error,
+          });
+          setFeedbackOpen(true);
+        }}
       />
 
       <Suspense fallback={null}>
@@ -1366,6 +1390,20 @@ export const App: React.FC = () => {
             initialReason={helperSetupReason}
             onClose={() => setHelperSetupOpen(false)}
             onHealthChange={(h) => setHelperOnline(Boolean(h?.ok))}
+            onOpenFeedback={(tool, error) => {
+              setFeedbackContext({ tool, error });
+              setFeedbackOpen(true);
+            }}
+          />
+        )}
+
+        {feedbackOpen && (
+          <FeedbackModal
+            open={feedbackOpen}
+            helperOnline={helperOnline}
+            initialTool={feedbackContext.tool}
+            initialError={feedbackContext.error}
+            onClose={() => setFeedbackOpen(false)}
           />
         )}
 

@@ -11,6 +11,7 @@ interface TopBarProps {
   onToggleMute: () => void;
   onLogoClick: () => void;
   onOpenCommandPalette: () => void;
+  onOpenFeedback: () => void;
   isPro: boolean;
   onOpenProModal: () => void;
   historyCount: number;
@@ -31,6 +32,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleMute,
   onLogoClick,
   onOpenCommandPalette,
+  onOpenFeedback,
   isPro,
   onOpenProModal,
   historyCount,
@@ -183,6 +185,18 @@ export const TopBar: React.FC<TopBarProps> = ({
             workspace_premium
           </span>
           <span className="font-label text-label-sm">{isPro ? 'PRO ✓' : 'Pro'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenFeedback}
+          aria-label="Report Bug or Send Feedback"
+          title="Report Bug / Feedback"
+          className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-card text-on-surface border border-outline-subtle shadow-sm hover:bg-surface-muted active:scale-95 transition-transform duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+            bug_report
+          </span>
         </button>
 
         <button

@@ -6,6 +6,7 @@
  */
 
 import type { HelperHealth } from './engineAdapter';
+import { SUPPORT_CONFIG } from '../config/support';
 
 export function isTauriDesktop(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -57,6 +58,29 @@ export async function openExternalUrl(raw: string): Promise<boolean> {
     }
   }
   window.open(raw.trim(), '_blank', 'noopener,noreferrer');
+  return true;
+}
+
+/**
+ * Dedicated mailto: opener locked strictly to PopDrop's configured support email.
+ * Keeps `isSafeExternalUrl()` strictly http:/https:-only for QR Reader safety.
+ */
+export async function openSupportEmail(mailtoUrl: string): Promise<boolean> {
+  const expectedPrefix = `mailto:${SUPPORT_CONFIG.supportEmail}`;
+  if (!mailtoUrl.startsWith(expectedPrefix)) return false;
+  const nextChar = mailtoUrl.charAt(expectedPrefix.length);
+  if (nextChar !== '' && nextChar !== '?') return false;
+
+  if (isTauriDesktop()) {
+    try {
+      const { openUrl } = await import('@tauri-apps/plugin-opener');
+      await openUrl(mailtoUrl);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  window.location.href = mailtoUrl;
   return true;
 }
 
