@@ -117,6 +117,7 @@ interface QuickEditorProps {
   onUpdateJob?: (id: string, patch: Partial<PopJob>) => void;
   onDismissJob?: (id: string) => void;
   onOpenWheel: () => void;
+  onOpenHelperSetup?: (reason?: string) => void;
   onPinToShelf: () => void;
 }
 
@@ -136,6 +137,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
   onUpdateJob,
   onDismissJob,
   onOpenWheel,
+  onOpenHelperSetup,
   onPinToShelf,
 }) => {
   const [aiProgress, setAiProgress] = useState<{ label: string; pct: number | null } | null>(null);
@@ -1812,7 +1814,7 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
                   ? 'Chrome/Windows does not decode HEIC natively. Use your local ffmpeg helper to convert cleanly.'
                   : 'HEIC decodes natively on Safari/macOS. On Chrome/Windows, run `npm run server` with ffmpeg to decode locally.'}
               </span>
-              {getCachedHelperHealth()?.ffmpegAvailable && (
+              {getCachedHelperHealth()?.ffmpegAvailable ? (
                 <button
                   type="button"
                   disabled={isBusy}
@@ -1821,6 +1823,16 @@ export const QuickEditor: React.FC<QuickEditorProps> = ({
                 >
                   Decode via Local Helper
                 </button>
+              ) : (
+                onOpenHelperSetup && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenHelperSetup('HEIC on Chrome/Windows uses your local ffmpeg helper.')}
+                    className="px-3 py-1 rounded-full bg-surface-card border border-sunny-amber/40 font-label text-[11px] hover:opacity-85"
+                  >
+                    Helper Setup
+                  </button>
+                )
               )}
             </div>
           )}

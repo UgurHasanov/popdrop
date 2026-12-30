@@ -44,6 +44,7 @@ interface DropZoneProps {
   onCancelGrab?: () => void;
   onOpenQrModal: () => void;
   onOpenRecordModal: () => void;
+  onOpenHelperSetup?: (reason?: string) => void;
   onSelectCatalogTool?: (tool: CatalogTool) => void;
   onTrySample: (kind: 'photo' | 'audio' | 'pdf') => void;
   isGrabbing?: boolean;
@@ -61,6 +62,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
   onCancelGrab,
   onOpenQrModal,
   onOpenRecordModal,
+  onOpenHelperSetup,
   onSelectCatalogTool,
   onTrySample,
   isGrabbing = false,
@@ -446,17 +448,21 @@ export const DropZone: React.FC<DropZoneProps> = ({
           )}
         </form>
 
-        {/* Helper Status Pill (auto-polled silently) */}
+        {/* Helper Status Pill (auto-polled silently; click opens Guided Setup Wizard) */}
         {helperOnline ? (
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-mint-tint/70 border border-mint-green/35 text-on-mint-tint">
+          <button
+            type="button"
+            onClick={() => onOpenHelperSetup?.()}
+            className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-mint-tint/70 border border-mint-green/35 text-on-mint-tint hover:opacity-90 transition-opacity"
+          >
             <span className="w-2 h-2 rounded-full bg-mint-green" aria-hidden="true" />
             <span className="font-mono text-[11px]">Local Helper Connected (127.0.0.1:8787)</span>
-          </div>
+          </button>
         ) : (
           <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-muted border border-outline-subtle text-on-surface-variant">
             <span className="w-2 h-2 rounded-full bg-sunny-amber" aria-hidden="true" />
             <span className="font-mono text-[11px]">
-              Helper Offline — Run <code className="text-on-surface">node server/index.mjs</code> locally for video grabs
+              Helper Offline — Run <code className="text-on-surface">node server/index.mjs</code> locally
             </span>
             <button
               type="button"
@@ -469,6 +475,15 @@ export const DropZone: React.FC<DropZoneProps> = ({
             >
               {copiedCmd ? 'Copied!' : 'Copy'}
             </button>
+            {onOpenHelperSetup && (
+              <button
+                type="button"
+                onClick={() => onOpenHelperSetup('Connect your local helper for video grabs, lossless trims, and GPU encoding.')}
+                className="px-2.5 py-0.5 rounded-full bg-coral-tint text-on-coral-tint font-label text-[11px] hover:opacity-90"
+              >
+                Setup Guide
+              </button>
+            )}
           </div>
         )}
 

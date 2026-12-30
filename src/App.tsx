@@ -70,6 +70,9 @@ const VideoTrimmerView = lazy(() =>
 const QrReaderView = lazy(() =>
   import('./components/QrReaderView').then((m) => ({ default: m.QrReaderView }))
 );
+const HelperSetupModal = lazy(() =>
+  import('./components/HelperSetupModal').then((m) => ({ default: m.HelperSetupModal }))
+);
 
 const LazyFallback: React.FC<{ label?: string }> = ({ label = 'Loading module...' }) => (
   <div className="w-full max-w-md mx-auto rounded-xl bg-surface-card/90 border border-outline-subtle p-6 shadow-sm flex items-center justify-center gap-3 text-on-surface-variant">
@@ -115,6 +118,8 @@ export const App: React.FC = () => {
   const [isMuted, setIsMuted] = useState<boolean>(isSoundMuted);
   const [isWindowDragging, setIsWindowDragging] = useState(false);
   const [helperOnline, setHelperOnline] = useState(false);
+  const [helperSetupOpen, setHelperSetupOpen] = useState(false);
+  const [helperSetupReason, setHelperSetupReason] = useState<string | null>(null);
   const [prefillDownloadUrl, setPrefillDownloadUrl] = useState<string>('');
   const [seoConfig, setSeoConfig] = useState<SeoRouteConfig>(() =>
     getSeoRoute(typeof window !== 'undefined' ? window.location.pathname : '/')
@@ -764,6 +769,11 @@ export const App: React.FC = () => {
       setShortcutsOpen(true);
       return;
     }
+    if (route.targetAction === 'open-helper-setup') {
+      setHelperSetupReason(null);
+      setHelperSetupOpen(true);
+      return;
+    }
     if (!activeFile) {
       showToast('Drop or paste a file first, then run any route via Ctrl+K.');
       return;
@@ -1018,6 +1028,10 @@ export const App: React.FC = () => {
                 helperOnline={helperOnline}
                 onSelectVideoFile={(f) => ingestFiles([f])}
                 onResultReady={(res) => handleResultReady(res)}
+                onOpenHelperSetup={(reason) => {
+                  setHelperSetupReason(reason ?? null);
+                  setHelperSetupOpen(true);
+                }}
                 onBackHome={() => {
                   if (window.location.pathname !== '/') {
                     window.history.pushState({}, '', '/');
@@ -1100,6 +1114,10 @@ export const App: React.FC = () => {
                 onCancelGrab={handleCancelGrab}
                 onOpenQrModal={() => setQrModalOpen(true)}
                 onOpenRecordModal={() => setRecordModalOpen(true)}
+                onOpenHelperSetup={(reason) => {
+                  setHelperSetupReason(reason ?? null);
+                  setHelperSetupOpen(true);
+                }}
                 onSelectCatalogTool={handleSelectCatalogTool}
                 onTrySample={handleTrySample}
                 isGrabbing={isGrabbing}
@@ -1147,6 +1165,10 @@ export const App: React.FC = () => {
                     onUpdateJob={updateJob}
                     onDismissJob={(id) => setJobs((prev) => prev.filter((j) => j.id !== id))}
                     onOpenWheel={() => setDropStage('wheel')}
+                    onOpenHelperSetup={(reason) => {
+                      setHelperSetupReason(reason ?? null);
+                      setHelperSetupOpen(true);
+                    }}
                     onPinToShelf={() => {
                       setShelfFiles((prev) =>
                         prev.some((f) => f.id === activeFile.id)
@@ -1333,6 +1355,15 @@ export const App: React.FC = () => {
 
         {shortcutsOpen && (
           <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        )}
+
+        {helperSetupOpen && (
+          <HelperSetupModal
+            open={helperSetupOpen}
+            initialReason={helperSetupReason}
+            onClose={() => setHelperSetupOpen(false)}
+            onHealthChange={(h) => setHelperOnline(Boolean(h?.ok))}
+          />
         )}
       </Suspense>
 

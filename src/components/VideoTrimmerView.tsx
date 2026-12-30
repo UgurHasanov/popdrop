@@ -9,6 +9,7 @@ interface VideoTrimmerViewProps {
   helperOnline: boolean;
   onSelectVideoFile: (file: File) => void;
   onResultReady: (res: ProcessedResult) => void;
+  onOpenHelperSetup?: (reason?: string) => void;
   onBackHome: () => void;
 }
 
@@ -37,6 +38,7 @@ export const VideoTrimmerView: React.FC<VideoTrimmerViewProps> = ({
   helperOnline,
   onSelectVideoFile,
   onResultReady,
+  onOpenHelperSetup,
   onBackHome,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -521,6 +523,15 @@ export const VideoTrimmerView: React.FC<VideoTrimmerViewProps> = ({
         >
           Fast Lossless Trim
         </button>
+        {!hasNativeFfmpeg && onOpenHelperSetup && (
+          <button
+            type="button"
+            onClick={() => onOpenHelperSetup('Connect your local helper with ffmpeg for instant lossless (-c copy) video trims.')}
+            className="px-3 py-1.5 rounded-full bg-surface-muted border border-outline-subtle text-on-surface-variant font-label text-[11px] hover:text-on-surface"
+          >
+            Enable Lossless Trim
+          </button>
+        )}
 
         <button
           type="button"

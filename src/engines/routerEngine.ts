@@ -120,6 +120,14 @@ export const COMMAND_ROUTES: RouteAction[] = [
     targetAction: 'open-record-modal',
   },
   {
+    id: 'cmd-helper-setup',
+    label: 'Local Helper Setup Wizard',
+    description: 'Check ffmpeg, ffprobe, yt-dlp, GPU encoders & copy setup commands',
+    keywords: ['helper', 'setup', 'ffmpeg', 'yt-dlp', 'server', 'gpu', 'nvenc', 'heic'],
+    category: 'utility',
+    targetAction: 'open-helper-setup',
+  },
+  {
     id: 'cmd-hashes',
     label: 'Calculate SHA-256 / SHA-1 / MD5',
     description: 'Compute cryptographic file checksums',
