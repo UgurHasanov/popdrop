@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { WorkspaceTab } from '../types/popdrop';
+import { formatShortcut } from '../config/shortcuts';
 
 interface TopBarProps {
   activeTab: WorkspaceTab;
@@ -166,7 +167,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="material-symbols-outlined text-title-md" aria-hidden="true">
             search
           </span>
-          <kbd className="font-mono text-mono-sm text-on-surface-muted">Ctrl+K</kbd>
+          <kbd className="font-mono text-mono-sm text-on-surface-muted">{formatShortcut('Mod+K')}</kbd>
         </button>
 
         <button

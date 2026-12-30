@@ -1,43 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CATEGORY_THEME, type PopFile, type WheelSlice } from '../types/popdrop';
 import { formatBytes, formatDuration, getWheelSlices } from '../engines/fileClassifier';
 import { playWheelTick } from '../utils/soundFx';
+import { MONETIZATION_CONFIG } from '../config/monetization';
 
 interface RadialWheelProps {
   file: PopFile;
   multiCount?: number;
+  isPro?: boolean;
   onSelectAction: (action: string) => void;
   onOpenEditor: () => void;
+  onOpenCommandPalette?: () => void;
   onPinToShelf: () => void;
   onBackToDrop: () => void;
 }
-
-const SLICE_PATHS = [
-  'M 210 210 L 122 58 A 175 175 0 0 1 298 58 Z', // 0: Top
-  'M 210 210 L 298 58 A 175 175 0 0 1 385 210 Z', // 1: Top-Right
-  'M 210 210 L 385 210 A 175 175 0 0 1 298 362 Z', // 2: Bottom-Right
-  'M 210 210 L 298 362 A 175 175 0 0 1 122 362 Z', // 3: Bottom
-  'M 210 210 L 122 362 A 175 175 0 0 1 35 210 Z', // 4: Bottom-Left
-  'M 210 210 L 35 210 A 175 175 0 0 1 122 58 Z', // 5: Top-Left
-];
-
-const SLICE_HOVER_OFFSET = [
-  'translate(0px, -8px) scale(1.03)',
-  'translate(7px, -4px) scale(1.03)',
-  'translate(8px, 5px) scale(1.03)',
-  'translate(0px, 8px) scale(1.03)',
-  'translate(-7px, 4px) scale(1.03)',
-  'translate(-7px, -4px) scale(1.03)',
-];
-
-const LABEL_POSITIONS = [
-  'top-[13%] left-1/2 -translate-x-1/2',
-  'top-[27%] right-[10%]',
-  'bottom-[27%] right-[10%]',
-  'bottom-[13%] left-1/2 -translate-x-1/2',
-  'bottom-[27%] left-[10%]',
-  'top-[27%] left-[10%]',
-];
 
 const ACCENT_STYLES: Record<
   WheelSlice['accent'],
@@ -55,19 +31,111 @@ const ACCENT_STYLES: Record<
   neutral: { fill: '#FFFFFF', stroke: '#CBD5E1', textClass: 'text-[#111827]' },
 };
 
+const CX = 210;
+const CY = 210;
+const R = 175;
+
+function polar(angleDeg: number, radius: number) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return { x: CX + radius * Math.cos(rad), y: CY + radius * Math.sin(rad) };
+}
+
+function buildSectorPath(idx: number, total: number): string {
+  const step = 360 / total;
+  const start = idx * step - step / 2;
+  const end = start + step;
+  const p1 = polar(start, R);
+  const p2 = polar(end, R);
+  return `M ${CX} ${CY} L ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${R} ${R} 0 0 1 ${p2.x.toFixed(1)} ${p2.y.toFixed(1)} Z`;
+}
+
+function getSliceOffset(idx: number, total: number): string {
+  const step = 360 / total;
+  const mid = idx * step;
+  const rad = ((mid - 90) * Math.PI) / 180;
+  const dx = Math.cos(rad) * 8;
+  const dy = Math.sin(rad) * 8;
+  return `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(1.03)`;
+}
+
+function getLabelStyle(idx: number, total: number): React.CSSProperties {
+  const step = 360 / total;
+  const mid = idx * step;
+  const p = polar(mid, total >= 7 ? 128 : 122);
+  return {
+    left: `${(p.x / 420) * 100}%`,
+    top: `${(p.y / 420) * 100}%`,
+    transform: 'translate(-50%, -50%)',
+  };
+}
+
 export const RadialWheel: React.FC<RadialWheelProps> = ({
   file,
   multiCount = 1,
+  isPro = false,
   onSelectAction,
   onOpenEditor,
+  onOpenCommandPalette,
   onPinToShelf,
   onBackToDrop,
 }) => {
   const effectiveCategory = multiCount > 1 ? 'multi' : file.category;
-  const slices = getWheelSlices(effectiveCategory, file.size);
-  const [hoveredIdx, setHoveredIdx] = useState<number>(2); // Default highlight Compress/slice 3 like Stitch design
+  const slices = useMemo(
+    () => getWheelSlices(effectiveCategory, file.size).slice(0, 8),
+    [effectiveCategory, file.size]
+  );
+  const [hoveredIdx, setHoveredIdx] = useState<number>(Math.min(2, Math.max(0, slices.length - 1)));
+  const reducedMotion = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+    []
+  );
+
+  const overFreeBatchLimit =
+    effectiveCategory === 'multi' &&
+    MONETIZATION_CONFIG.enableProGate &&
+    !isPro &&
+    multiCount > MONETIZATION_CONFIG.freeLimits.maxBatchFiles;
+
   const theme = CATEGORY_THEME[effectiveCategory];
   const activeSlice = slices[hoveredIdx];
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onBackToDrop();
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        setHoveredIdx((prev) => {
+          playWheelTick();
+          return (prev + 1) % slices.length;
+        });
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setHoveredIdx((prev) => {
+          playWheelTick();
+          return (prev - 1 + slices.length) % slices.length;
+        });
+      } else if (e.key === 'Enter' && slices[hoveredIdx]) {
+        e.preventDefault();
+        onSelectAction(slices[hoveredIdx].action);
+      } else if (/^[1-8]$/.test(e.key)) {
+        const numIdx = Number(e.key) - 1;
+        if (numIdx >= 0 && numIdx < slices.length) {
+          e.preventDefault();
+          setHoveredIdx(numIdx);
+          onSelectAction(slices[numIdx].action);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hoveredIdx, onBackToDrop, onSelectAction, slices]);
 
   return (
     <div className="w-full max-w-5xl mx-auto flex flex-col items-center">
@@ -106,6 +174,16 @@ export const RadialWheel: React.FC<RadialWheelProps> = ({
           >
             Quick Editor
           </button>
+          {onOpenCommandPalette && (
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              className="hidden sm:inline-flex px-2.5 py-1 rounded-full bg-surface-muted hover:bg-outline-subtle text-on-surface-variant font-mono text-[11px] transition-colors"
+              title="Browse all tools (Ctrl+K)"
+            >
+              More Tools
+            </button>
+          )}
           <button
             type="button"
             onClick={onBackToDrop}
@@ -121,7 +199,6 @@ export const RadialWheel: React.FC<RadialWheelProps> = ({
 
       {/* Dropped File Backdrop with Translucent Radial Wheel Hovering Over It */}
       <div className="relative w-full max-w-4xl rounded-xl bg-surface-card/70 backdrop-blur-md border border-outline-subtle p-4 md:p-6 shadow-[0_20px_56px_-12px_rgba(17,24,39,0.12)] flex items-center justify-center">
-        {/* Softened Backdrop */}
         <div className="relative w-full h-[460px] rounded-lg overflow-hidden border border-outline-subtle bg-surface-muted flex items-center justify-center">
           {file.category === 'image' ? (
             <img
@@ -146,9 +223,13 @@ export const RadialWheel: React.FC<RadialWheelProps> = ({
           <div className="absolute inset-0 bg-surface/55 backdrop-blur-sm" />
         </div>
 
-        {/* Translucent Radial Action Wheel (Centered Overlay) */}
+        {/* Translucent Radial Action Wheel */}
         <div className="absolute inset-0 flex items-center justify-center">
-          <div className="relative w-[340px] h-[340px] sm:w-[420px] sm:h-[420px] flex items-center justify-center">
+          <div
+            role="menu"
+            aria-label="Radial file actions"
+            className="relative w-[340px] h-[340px] sm:w-[420px] sm:h-[420px] flex items-center justify-center"
+          >
             <svg
               viewBox="0 0 420 420"
               className="absolute inset-0 w-full h-full drop-shadow-[0_20px_48px_rgba(17,24,39,0.14)]"
@@ -161,13 +242,18 @@ export const RadialWheel: React.FC<RadialWheelProps> = ({
                   <g
                     key={slice.id}
                     style={{
-                      transformOrigin: '210px 210px',
-                      transform: isActive ? SLICE_HOVER_OFFSET[idx] : 'none',
-                      transition: 'transform 140ms cubic-bezier(0.2, 0, 0, 1)',
+                      transformOrigin: `${CX}px ${CY}px`,
+                      transform:
+                        isActive && !reducedMotion
+                          ? getSliceOffset(idx, slices.length)
+                          : 'none',
+                      transition: reducedMotion
+                        ? 'none'
+                        : 'transform 140ms cubic-bezier(0.2, 0, 0, 1)',
                     }}
                   >
                     <path
-                      d={SLICE_PATHS[idx]}
+                      d={buildSectorPath(idx, slices.length)}
                       fill={style.fill}
                       fillOpacity={isActive ? 0.99 : 0.95}
                       stroke={style.stroke}
@@ -184,35 +270,36 @@ export const RadialWheel: React.FC<RadialWheelProps> = ({
               })}
             </svg>
 
-            {/* Interactive Accessible Slice Buttons */}
+            {/* Interactive Accessible Slice Buttons (1-8 & Arrows) */}
             {slices.map((slice, idx) => {
               const style = ACCENT_STYLES[slice.accent];
               const isActive = hoveredIdx === idx;
+              const isBatchPro = overFreeBatchLimit && slice.action.startsWith('batch-');
               return (
                 <button
                   key={slice.id}
+                  role="menuitem"
                   type="button"
+                  style={getLabelStyle(idx, slices.length)}
                   onMouseEnter={() => {
                     if (hoveredIdx !== idx) playWheelTick();
                     setHoveredIdx(idx);
                   }}
                   onFocus={() => setHoveredIdx(idx)}
                   onClick={() => onSelectAction(slice.action)}
-                  className={`absolute ${LABEL_POSITIONS[idx]} flex flex-col items-center gap-0.5 text-center transition-transform duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg px-2 py-1 ${
-                    isActive ? 'scale-105' : ''
-                  }`}
+                  className={`absolute flex flex-col items-center gap-0.5 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg px-2 py-1 ${
+                    !reducedMotion ? 'transition-transform duration-state-change' : ''
+                  } ${isActive && !reducedMotion ? 'scale-105' : ''}`}
                 >
                   <span className={`material-symbols-outlined text-title-lg ${style.textClass}`} aria-hidden="true">
                     {slice.icon}
                   </span>
-                  <span className={`font-label text-label-md ${style.textClass}`}>
+                  <span className={`font-label text-label-md leading-tight ${style.textClass}`}>
                     {slice.label}
                   </span>
-                  {slice.sublabel && (
-                    <span className={`hidden sm:inline font-mono text-[11px] opacity-80 ${style.textClass}`}>
-                      {slice.sublabel}
-                    </span>
-                  )}
+                  <span className={`hidden sm:inline font-mono text-[10px] opacity-80 ${style.textClass}`}>
+                    {isBatchPro ? 'Pro (4+)' : slice.sublabel || `${idx + 1}`}
+                  </span>
                 </button>
               );
             })}
@@ -221,8 +308,10 @@ export const RadialWheel: React.FC<RadialWheelProps> = ({
             <button
               type="button"
               onClick={onOpenEditor}
-              title="Open Quick Editor"
-              className={`relative z-10 w-24 h-24 sm:w-28 sm:h-28 rounded-full p-1.5 bg-surface-card border-2 ${theme.borderClass} shadow-[0_12px_32px_rgba(17,24,39,0.16)] flex items-center justify-center overflow-hidden hover:scale-105 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
+              title="Open Quick Editor (Esc to cancel wheel)"
+              className={`relative z-10 w-24 h-24 sm:w-28 sm:h-28 rounded-full p-1.5 bg-surface-card border-2 ${theme.borderClass} shadow-[0_12px_32px_rgba(17,24,39,0.16)] flex items-center justify-center overflow-hidden ${
+                !reducedMotion ? 'hover:scale-105 transition-transform' : ''
+              } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
             >
               {file.category === 'image' ? (
                 <img
@@ -262,6 +351,13 @@ export const RadialWheel: React.FC<RadialWheelProps> = ({
           </div>
         </div>
       </div>
+
+      <p className="mt-3 font-mono text-[11px] text-on-surface-variant text-center">
+        Press <kbd className="px-1.5 py-0.5 rounded bg-surface-muted">1–{slices.length}</kbd> or{' '}
+        <kbd className="px-1.5 py-0.5 rounded bg-surface-muted">←/→</kbd> +{' '}
+        <kbd className="px-1.5 py-0.5 rounded bg-surface-muted">Enter</kbd> •{' '}
+        <kbd className="px-1.5 py-0.5 rounded bg-surface-muted">Esc</kbd> to cancel
+      </p>
     </div>
   );
 };

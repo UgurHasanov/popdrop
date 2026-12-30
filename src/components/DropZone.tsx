@@ -1,6 +1,17 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { MONETIZATION_CONFIG } from '../config/monetization';
 import type { SeoRouteConfig } from '../config/seoRoutes';
+import { formatShortcut } from '../config/shortcuts';
+import {
+  getEngineBadgeLabel,
+  getPinnedToolIds,
+  getToolUsage,
+  recordToolUse,
+  togglePinTool,
+  TOOL_CATALOG,
+  type CatalogTool,
+  type ToolCategory,
+} from '../config/toolCatalog';
 
 interface DropZoneProps {
   seoConfig: SeoRouteConfig;
@@ -11,6 +22,7 @@ interface DropZoneProps {
   onCancelGrab?: () => void;
   onOpenQrModal: () => void;
   onOpenRecordModal: () => void;
+  onSelectCatalogTool?: (tool: CatalogTool) => void;
   onTrySample: (kind: 'photo' | 'audio' | 'pdf') => void;
   isGrabbing?: boolean;
   grabError?: { message: string; hint?: string } | null;
@@ -25,6 +37,7 @@ export const DropZone: React.FC<DropZoneProps> = ({
   onCancelGrab,
   onOpenQrModal,
   onOpenRecordModal,
+  onSelectCatalogTool,
   onTrySample,
   isGrabbing = false,
   grabError = null,
@@ -35,6 +48,57 @@ export const DropZone: React.FC<DropZoneProps> = ({
   const [isDragOver, setIsDragOver] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [urlError, setUrlError] = useState<string | null>(null);
+  const [toolQuery, setToolQuery] = useState('');
+  const [toolCat, setToolCat] = useState<'all' | ToolCategory>('all');
+  const [pinnedIds, setPinnedIds] = useState<string[]>(getPinnedToolIds);
+  const [usageMap, setUsageMap] = useState<Record<string, number>>(getToolUsage);
+
+  const pinnedAndFrequent = useMemo(() => {
+    return [...TOOL_CATALOG]
+      .filter((t) => pinnedIds.includes(t.id) || (usageMap[t.id] || 0) > 0)
+      .sort((a, b) => {
+        const aPin = pinnedIds.includes(a.id) ? 1 : 0;
+        const bPin = pinnedIds.includes(b.id) ? 1 : 0;
+        if (bPin !== aPin) return bPin - aPin;
+        return (usageMap[b.id] || 0) - (usageMap[a.id] || 0);
+      })
+      .slice(0, 6);
+  }, [pinnedIds, usageMap]);
+
+  const filteredTools = useMemo(() => {
+    const q = toolQuery.trim().toLowerCase();
+    return TOOL_CATALOG.filter((t) => {
+      if (toolCat !== 'all' && t.category !== toolCat) return false;
+      if (!q) return true;
+      return (
+        t.label.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q) ||
+        t.keywords.some((k) => k.includes(q))
+      );
+    });
+  }, [toolCat, toolQuery]);
+
+  const handleCatalogClick = (tool: CatalogTool) => {
+    recordToolUse(tool.id);
+    setUsageMap(getToolUsage());
+    if (tool.id === 'video-downloader') {
+      document.getElementById('media-url-input')?.focus();
+      return;
+    }
+    if (tool.modal === 'qr') {
+      onOpenQrModal();
+      return;
+    }
+    if (tool.modal === 'record') {
+      onOpenRecordModal();
+      return;
+    }
+    if (onSelectCatalogTool) {
+      onSelectCatalogTool(tool);
+      return;
+    }
+    inputRef.current?.click();
+  };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -148,7 +212,9 @@ export const DropZone: React.FC<DropZoneProps> = ({
             <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
               content_paste
             </span>
-            <span className="font-label text-label-lg">Paste Link or File (Ctrl+V)</span>
+            <span className="font-label text-label-lg">
+              Paste Link or File ({formatShortcut('Mod+V')})
+            </span>
           </button>
 
           <button
@@ -315,6 +381,156 @@ export const DropZone: React.FC<DropZoneProps> = ({
             </span>
           </a>
         )}
+      </section>
+
+      {/* Most Used / Pinned Row */}
+      {pinnedAndFrequent.length > 0 && (
+        <section aria-label="Pinned and most used tools" className="mt-8">
+          <div className="flex items-center justify-between mb-3 px-1">
+            <h2 className="font-headline text-title-md text-on-surface flex items-center gap-2">
+              <span className="material-symbols-outlined text-title-md text-primary" aria-hidden="true">
+                push_pin
+              </span>
+              Most Used &amp; Pinned
+            </h2>
+            <span className="font-mono text-[11px] text-on-surface-variant">
+              Ranked locally on this device
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {pinnedAndFrequent.map((tool) => {
+              const badge = getEngineBadgeLabel(tool.engine);
+              const isPinned = pinnedIds.includes(tool.id);
+              return (
+                <div
+                  key={tool.id}
+                  className="group relative rounded-xl bg-surface-card/90 backdrop-blur-md border border-outline-subtle hover:border-coral-tangerine/50 p-3.5 shadow-sm transition-all flex items-start gap-3"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleCatalogClick(tool)}
+                    className="flex items-start gap-3 text-left flex-1 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+                  >
+                    <span className="w-9 h-9 rounded-lg bg-surface-muted text-on-surface flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+                        {tool.icon}
+                      </span>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-title text-label-lg text-on-surface truncate">
+                          {tool.label}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full border font-mono text-[10px] ${badge.className}`}>
+                          {badge.short}
+                        </span>
+                      </div>
+                      <p className="font-body text-[12px] text-on-surface-variant line-clamp-1 mt-0.5">
+                        {tool.description}
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPinnedIds(togglePinTool(tool.id))}
+                    aria-label={isPinned ? `Unpin ${tool.label}` : `Pin ${tool.label}`}
+                    title={isPinned ? 'Unpin' : 'Pin'}
+                    className={`p-1 rounded-full shrink-0 transition-colors ${
+                      isPinned ? 'text-primary' : 'text-on-surface-variant/40 hover:text-on-surface'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-base" aria-hidden="true">
+                      push_pin
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Searchable All-Tools Catalog with Engine & Free/Pro Badges */}
+      <section aria-label="All tools catalog" className="mt-7">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3 px-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['all', 'image', 'pdf', 'media', 'data', 'utility'] as const).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setToolCat(cat)}
+                className={`px-3 py-1 rounded-full font-label text-label-sm capitalize transition-colors ${
+                  toolCat === cat
+                    ? 'bg-primary text-on-primary shadow-sm'
+                    : 'bg-surface-card border border-outline-subtle text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                {cat === 'all' ? `All (${TOOL_CATALOG.length})` : cat}
+              </button>
+            ))}
+          </div>
+          <label className="relative flex items-center">
+            <span className="material-symbols-outlined text-title-md text-on-surface-variant absolute left-3 pointer-events-none" aria-hidden="true">
+              search
+            </span>
+            <input
+              type="search"
+              value={toolQuery}
+              onChange={(e) => setToolQuery(e.target.value)}
+              placeholder="Filter tools..."
+              aria-label="Filter tools"
+              className="pl-9 pr-3 py-1.5 rounded-full bg-surface-card border border-outline-subtle text-body-md text-on-surface placeholder:text-on-surface-variant w-52 focus:ring-2 focus:ring-primary/30 focus:border-primary"
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {filteredTools.map((tool) => {
+            const badge = getEngineBadgeLabel(tool.engine);
+            const isPinned = pinnedIds.includes(tool.id);
+            return (
+              <div
+                key={tool.id}
+                className="rounded-lg bg-surface-card/80 border border-outline-subtle hover:border-outline px-3 py-2.5 flex items-center justify-between gap-2 transition-colors"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleCatalogClick(tool)}
+                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+                >
+                  <span className="material-symbols-outlined text-title-lg text-on-surface-variant shrink-0" aria-hidden="true">
+                    {tool.icon}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-label text-label-md text-on-surface truncate">
+                      {tool.label}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                      <span className={`px-1.5 py-0 rounded-full border font-mono text-[9px] ${badge.className}`}>
+                        {badge.text}
+                      </span>
+                      <span className="px-1.5 py-0 rounded-full bg-surface-muted font-mono text-[9px] text-on-surface-variant">
+                        {tool.tier === 'free' ? 'Free' : tool.tierNote || 'Pro'}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPinnedIds(togglePinTool(tool.id))}
+                  aria-label={isPinned ? `Unpin ${tool.label}` : `Pin ${tool.label}`}
+                  className={`p-1 rounded-full shrink-0 ${
+                    isPinned ? 'text-primary' : 'text-on-surface-variant/35 hover:text-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                    push_pin
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
       </section>
     </div>
   );

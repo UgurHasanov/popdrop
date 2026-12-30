@@ -12,6 +12,7 @@ interface ResultCardProps {
   onSaveFile: (res: ProcessedResult) => void;
   onCopyOutput: (res: ProcessedResult) => void;
   onBackToWheel?: () => void;
+  onChainNext?: (res: ProcessedResult) => void;
   onNewFile?: () => void;
 }
 
@@ -23,6 +24,7 @@ export const ResultCard: React.FC<ResultCardProps> = ({
   onSaveFile,
   onCopyOutput,
   onBackToWheel,
+  onChainNext,
   onNewFile,
 }) => {
   const [beamQrUrl, setBeamQrUrl] = useState<string>('');
@@ -377,6 +379,16 @@ export const ResultCard: React.FC<ResultCardProps> = ({
                 share
               </span>
               {copiedLabel === 'share-savings' ? 'Copied!' : 'Share Savings'}
+            </button>
+          )}
+          {onChainNext && (
+            <button
+              type="button"
+              onClick={() => onChainNext(result)}
+              title="Feed this output straight into the next tool or Radial Wheel"
+              className="px-3 py-1 rounded-full bg-violet-tint text-on-violet-tint border border-electric-violet/30 font-label text-label-sm hover:opacity-85 transition-opacity"
+            >
+              Chain Next →
             </button>
           )}
           {onBackToWheel && (

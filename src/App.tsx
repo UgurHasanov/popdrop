@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   type DropStage,
   type HistoryEntry,
@@ -14,38 +14,62 @@ import {
   listHistoryEntries,
   saveHistoryEntry,
 } from './engines/historyStore';
-import { createCollage, processImage } from './engines/imageEngine';
-import { imagesToPdf, mergePdfs } from './engines/pdfEngine';
-import { computeFileHashes, createZipFromFiles } from './engines/utilityEngine';
 import {
   BUILTIN_RECIPES,
   loadCustomRecipes,
   saveCustomRecipes,
 } from './recipes/presets';
-import { runRecipeOnFile } from './recipes/runner';
 import { TopBar } from './components/TopBar';
 import { DropZone } from './components/DropZone';
 import { RadialWheel } from './components/RadialWheel';
-import { QuickEditor } from './components/QuickEditor';
-import { ResultCard } from './components/ResultCard';
 import { QuickRecipesBar } from './components/QuickRecipesBar';
-import { QuickRecipesTab } from './components/QuickRecipesTab';
-import { HistoryShelfTab } from './components/HistoryShelfTab';
 import { FloatShelf } from './components/FloatShelf';
-import { QrModal } from './components/QrModal';
-import { MediaCaptureModal } from './components/MediaCaptureModal';
-import { CommandPalette } from './components/CommandPalette';
-import { ProModal } from './components/ProModal';
-import { ShortcutsModal } from './components/ShortcutsModal';
-import { executeMultiHopRoute, type RouteAction } from './engines/routerEngine';
+import { JobQueueDrawer, type PopJob } from './components/JobQueueDrawer';
+import type { RouteAction } from './engines/routerEngine';
 import { isSoundMuted, playExportPop, setSoundMuted } from './utils/soundFx';
 import {
-  createSampleAudioFile,
-  createSamplePdfFile,
-  createSamplePhotoFile,
-} from './engines/demoFiles';
-import { getStoredProLicense, type ProLicenseState } from './config/monetization';
+  getStoredProLicense,
+  MONETIZATION_CONFIG,
+  type ProLicenseState,
+} from './config/monetization';
 import { getSeoRoute, type SeoRouteConfig } from './config/seoRoutes';
+import type { CatalogTool } from './config/toolCatalog';
+
+// Lazy-loaded heavy views & modals (keeps initial Home shell ultra-fast)
+const QuickEditor = lazy(() =>
+  import('./components/QuickEditor').then((m) => ({ default: m.QuickEditor }))
+);
+const ResultCard = lazy(() =>
+  import('./components/ResultCard').then((m) => ({ default: m.ResultCard }))
+);
+const QuickRecipesTab = lazy(() =>
+  import('./components/QuickRecipesTab').then((m) => ({ default: m.QuickRecipesTab }))
+);
+const HistoryShelfTab = lazy(() =>
+  import('./components/HistoryShelfTab').then((m) => ({ default: m.HistoryShelfTab }))
+);
+const QrModal = lazy(() =>
+  import('./components/QrModal').then((m) => ({ default: m.QrModal }))
+);
+const MediaCaptureModal = lazy(() =>
+  import('./components/MediaCaptureModal').then((m) => ({ default: m.MediaCaptureModal }))
+);
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const ProModal = lazy(() =>
+  import('./components/ProModal').then((m) => ({ default: m.ProModal }))
+);
+const ShortcutsModal = lazy(() =>
+  import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
+);
+
+const LazyFallback: React.FC<{ label?: string }> = ({ label = 'Loading module...' }) => (
+  <div className="w-full max-w-md mx-auto rounded-xl bg-surface-card/90 border border-outline-subtle p-6 shadow-sm flex items-center justify-center gap-3 text-on-surface-variant">
+    <span className="w-4 h-4 rounded-full border-2 border-primary border-t-transparent animate-spin" aria-hidden="true" />
+    <span className="font-mono text-mono-sm">{label}</span>
+  </div>
+);
 
 function getInitialDark(): boolean {
   try {
@@ -72,6 +96,7 @@ export const App: React.FC = () => {
   const [isGrabbing, setIsGrabbing] = useState(false);
   const [grabError, setGrabError] = useState<{ message: string; hint?: string } | null>(null);
   const grabAbortRef = useRef<AbortController | null>(null);
+  const [jobs, setJobs] = useState<PopJob[]>([]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [recordModalOpen, setRecordModalOpen] = useState(false);
@@ -162,9 +187,30 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const addJob = useCallback((job: PopJob) => {
+    setJobs((prev) => [job, ...prev].slice(0, 12));
+  }, []);
+
+  const updateJob = useCallback((id: string, patch: Partial<PopJob>) => {
+    setJobs((prev) => prev.map((j) => (j.id === id ? { ...j, ...patch } : j)));
+  }, []);
+
   const handleResultReady = useCallback(async (res: ProcessedResult) => {
     setResult(res);
     playExportPop();
+    addJob({
+      id: res.id,
+      title: res.outputName,
+      stage: res.summary,
+      status: 'completed',
+      progress: 100,
+      startedAt: res.createdAt,
+      endedAt: Date.now(),
+      originalSize: res.originalSize,
+      outputSize: res.outputSize,
+      engineLabel: 'Browser',
+      result: res,
+    });
     const entry: HistoryEntry = {
       id: res.id,
       outputName: res.outputName,
@@ -180,7 +226,7 @@ export const App: React.FC = () => {
     await saveHistoryEntry(entry);
     const updated = await listHistoryEntries();
     setHistory(updated);
-  }, []);
+  }, [addJob]);
 
   const ingestFiles = useCallback(
     async (files: File[]) => {
@@ -382,6 +428,17 @@ export const App: React.FC = () => {
     setIsGrabbing(true);
     const controller = new AbortController();
     grabAbortRef.current = controller;
+    const jobId = `grab-${Date.now()}`;
+    addJob({
+      id: jobId,
+      title: url.replace(/^https?:\/\//i, '').slice(0, 42),
+      stage: 'Connecting to local helper...',
+      status: 'running',
+      progress: 25,
+      startedAt: Date.now(),
+      engineLabel: 'Local Helper',
+      onCancel: () => handleCancelGrab(),
+    });
     const timer = window.setTimeout(() => controller.abort(), 125000);
     try {
       const resp = await fetch('http://localhost:8787/api/grab', {
@@ -402,6 +459,7 @@ export const App: React.FC = () => {
         if (errJson.hint) err.hint = errJson.hint;
         throw err;
       }
+      updateJob(jobId, { stage: 'Receiving media stream...', progress: 80 });
       const blob = await resp.blob();
       if (!blob.size) {
         throw new Error('Downloaded file was empty (0 bytes).');
@@ -414,16 +472,31 @@ export const App: React.FC = () => {
           ? decodeURIComponent(dispMatch)
           : url.split('/').pop()?.split('?')[0] || 'grabbed-media';
       const pf = await createPopFile(blob, name, url);
+      updateJob(jobId, {
+        title: name,
+        stage: 'Ready in wheel',
+        status: 'completed',
+        progress: 100,
+        endedAt: Date.now(),
+        outputSize: blob.size,
+      });
       setActiveFile(pf);
       setResult(null);
       setActiveTab('drop-zone');
       setDropStage('wheel');
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
+        updateJob(jobId, { stage: 'Cancelled', status: 'cancelled', endedAt: Date.now() });
         showToast('Download cancelled.');
         return;
       }
       const e = err as Error & { hint?: string };
+      updateJob(jobId, {
+        stage: 'Failed',
+        status: 'failed',
+        error: e?.message || String(err),
+        endedAt: Date.now(),
+      });
       setGrabError({
         message: e?.message || String(err),
         hint: e?.hint,
@@ -435,25 +508,55 @@ export const App: React.FC = () => {
     }
   };
 
-  // Batch actions
+  // Batch actions (enforces Polar freeLimits.maxBatchFiles consistently across Wheel & FloatShelf)
   const handleBatchAction = async (action: string) => {
     const targets = shelfFiles.length > 0 ? shelfFiles : activeFile ? [activeFile] : [];
     if (targets.length === 0) return;
 
+    if (
+      action.startsWith('batch-') &&
+      MONETIZATION_CONFIG.enableProGate &&
+      !isPro &&
+      targets.length > MONETIZATION_CONFIG.freeLimits.maxBatchFiles
+    ) {
+      openProModal(
+        `Batch-processing ${targets.length} files simultaneously requires PopDrop Pro (${MONETIZATION_CONFIG.proPriceLabel}). Up to ${MONETIZATION_CONFIG.freeLimits.maxBatchFiles} files are free.`
+      );
+      return;
+    }
+
+    const abortCtrl = new AbortController();
+    const jobId = `batch-${Date.now()}`;
+    const totalInSize = targets.reduce((s, f) => s + f.size, 0);
     setActiveTab('drop-zone');
     setDropStage('editor');
     setIsProcessing(true);
     setProgressText('Running batch operation...');
+    addJob({
+      id: jobId,
+      title: action === 'compute-hashes' && activeFile ? activeFile.name : `${targets.length} files (${action})`,
+      stage: 'Loading local engine...',
+      status: 'running',
+      progress: 12,
+      startedAt: Date.now(),
+      originalSize: totalInSize,
+      engineLabel: 'Browser',
+      onCancel: () => abortCtrl.abort(),
+    });
 
     try {
       if (action === 'batch-zip') {
+        const { createZipFromFiles } = await import('./engines/utilityEngine');
+        if (abortCtrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        updateJob(jobId, { stage: 'Compressing archive...', progress: 60 });
         const zipBlob = await createZipFromFiles(
           targets.map((t) => ({ name: t.name, blob: t.blob }))
         );
+        updateJob(jobId, { status: 'completed', progress: 100, stage: 'Done', endedAt: Date.now(), outputSize: zipBlob.size });
         await handleResultReady({
           id: crypto.randomUUID(),
           originalName: `${targets.length} files`,
-          originalSize: targets.reduce((s, f) => s + f.size, 0),
+          originalSize: totalInSize,
           originalUrl: targets[0].url,
           outputName: `popdrop-bundle-${Date.now()}.zip`,
           outputFormat: 'ZIP',
@@ -465,8 +568,12 @@ export const App: React.FC = () => {
           createdAt: Date.now(),
         });
       } else if (action === 'batch-images-pdf') {
+        const { imagesToPdf } = await import('./engines/pdfEngine');
         const imgs = targets.filter((t) => t.category === 'image');
+        if (imgs.length === 0) throw new Error('No image files in selection.');
+        updateJob(jobId, { stage: 'Building PDF pages...', progress: 55 });
         const pdfBlob = await imagesToPdf(imgs.map((i) => i.blob));
+        updateJob(jobId, { status: 'completed', progress: 100, stage: 'Done', endedAt: Date.now(), outputSize: pdfBlob.size });
         await handleResultReady({
           id: crypto.randomUUID(),
           originalName: `${imgs.length} images`,
@@ -482,8 +589,12 @@ export const App: React.FC = () => {
           createdAt: Date.now(),
         });
       } else if (action === 'batch-merge-pdf') {
+        const { mergePdfs } = await import('./engines/pdfEngine');
         const pdfs = targets.filter((t) => t.category === 'pdf');
+        if (pdfs.length === 0) throw new Error('No PDF files in selection.');
+        updateJob(jobId, { stage: 'Merging PDF pages...', progress: 55 });
         const merged = await mergePdfs(pdfs.map((p) => p.blob));
+        updateJob(jobId, { status: 'completed', progress: 100, stage: 'Done', endedAt: Date.now(), outputSize: merged.size });
         await handleResultReady({
           id: crypto.randomUUID(),
           originalName: `${pdfs.length} PDFs`,
@@ -499,8 +610,12 @@ export const App: React.FC = () => {
           createdAt: Date.now(),
         });
       } else if (action === 'batch-collage') {
+        const { createCollage } = await import('./engines/imageEngine');
         const imgs = targets.filter((t) => t.category === 'image');
+        if (imgs.length === 0) throw new Error('No image files in selection.');
+        updateJob(jobId, { stage: 'Arranging collage...', progress: 55 });
         const colBlob = await createCollage(imgs.map((i) => i.blob));
+        updateJob(jobId, { status: 'completed', progress: 100, stage: 'Done', endedAt: Date.now(), outputSize: colBlob.size });
         await handleResultReady({
           id: crypto.randomUUID(),
           originalName: `${imgs.length} images`,
@@ -516,15 +631,26 @@ export const App: React.FC = () => {
           createdAt: Date.now(),
         });
       } else if (action === 'batch-webp') {
+        const [{ processImage }, { createZipFromFiles }] = await Promise.all([
+          import('./engines/imageEngine'),
+          import('./engines/utilityEngine'),
+        ]);
         const imgs = targets.filter((t) => t.category === 'image');
-        const converted = await Promise.all(
-          imgs.map(async (img) => {
-            const r = await processImage(img.blob, { format: 'webp', quality: 0.84 });
-            const base = img.name.replace(/\.[^/.]+$/, '');
-            return { name: `${base}.webp`, blob: r.blob };
-          })
-        );
+        if (imgs.length === 0) throw new Error('No image files in selection.');
+        const converted: { name: string; blob: Blob }[] = [];
+        for (let i = 0; i < imgs.length; i++) {
+          if (abortCtrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+          updateJob(jobId, {
+            stage: `Converting ${i + 1}/${imgs.length} → WebP...`,
+            progress: Math.round(((i + 0.5) / imgs.length) * 85),
+          });
+          const img = imgs[i];
+          const r = await processImage(img.blob, { format: 'webp', quality: 0.84 });
+          const base = img.name.replace(/\.[^/.]+$/, '');
+          converted.push({ name: `${base}.webp`, blob: r.blob });
+        }
         const zipBlob = await createZipFromFiles(converted);
+        updateJob(jobId, { status: 'completed', progress: 100, stage: 'Done', endedAt: Date.now(), outputSize: zipBlob.size });
         await handleResultReady({
           id: crypto.randomUUID(),
           originalName: `${imgs.length} images`,
@@ -540,11 +666,13 @@ export const App: React.FC = () => {
           createdAt: Date.now(),
         });
       } else if (action === 'compute-hashes' && activeFile) {
+        const { computeFileHashes } = await import('./engines/utilityEngine');
         const hashes = await computeFileHashes(activeFile.blob);
         const txtBlob = new Blob(
           [`SHA-256: ${hashes.sha256}\nSHA-1: ${hashes.sha1}\nMD5: ${hashes.md5}`],
           { type: 'text/plain' }
         );
+        updateJob(jobId, { status: 'completed', progress: 100, stage: 'Done', endedAt: Date.now(), outputSize: txtBlob.size });
         await handleResultReady({
           id: crypto.randomUUID(),
           originalName: activeFile.name,
@@ -561,8 +689,15 @@ export const App: React.FC = () => {
           createdAt: Date.now(),
         });
       }
+      setJobs((prev) => prev.filter((j) => j.id !== jobId));
     } catch (err) {
-      showToast(`Batch error: ${String(err)}`);
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        updateJob(jobId, { status: 'cancelled', stage: 'Cancelled', endedAt: Date.now() });
+        showToast('Batch cancelled.');
+      } else {
+        updateJob(jobId, { status: 'failed', stage: 'Failed', error: String(err), endedAt: Date.now() });
+        showToast(`Batch error: ${String(err)}`);
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -609,17 +744,44 @@ export const App: React.FC = () => {
       return;
     }
     if (route.multiHopRoute) {
+      const abortCtrl = new AbortController();
+      const jobId = `hop-${Date.now()}`;
       setActiveTab('drop-zone');
       setDropStage('editor');
       setIsProcessing(true);
       setProgressText(`Running ${route.label}...`);
+      addJob({
+        id: jobId,
+        title: `${route.label} • ${activeFile.name}`,
+        stage: 'Loading multi-hop pipeline...',
+        status: 'running',
+        progress: 10,
+        startedAt: Date.now(),
+        originalSize: activeFile.size,
+        engineLabel: 'Browser',
+        onCancel: () => abortCtrl.abort(),
+      });
       try {
-        const res = await executeMultiHopRoute(route.multiHopRoute, activeFile, (msg) =>
-          setProgressText(msg)
+        const { executeMultiHopRoute } = await import('./engines/routerEngine');
+        const res = await executeMultiHopRoute(
+          route.multiHopRoute,
+          activeFile,
+          (msg, info) => {
+            setProgressText(msg);
+            updateJob(jobId, { stage: msg, progress: info?.pct ?? 55 });
+          },
+          { signal: abortCtrl.signal }
         );
+        setJobs((prev) => prev.filter((j) => j.id !== jobId));
         await handleResultReady(res);
       } catch (err) {
-        showToast(`Multi-hop route failed: ${String(err)}`);
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          updateJob(jobId, { status: 'cancelled', stage: 'Cancelled', endedAt: Date.now() });
+          showToast('Route cancelled.');
+        } else {
+          updateJob(jobId, { status: 'failed', stage: 'Failed', error: String(err), endedAt: Date.now() });
+          showToast(`Multi-hop route failed: ${String(err)}`);
+        }
       } finally {
         setIsProcessing(false);
       }
@@ -634,12 +796,13 @@ export const App: React.FC = () => {
 
   const handleTrySample = useCallback(
     async (kind: 'photo' | 'audio' | 'pdf') => {
+      const demoMod = await import('./engines/demoFiles');
       const f =
         kind === 'photo'
-          ? await createSamplePhotoFile()
+          ? await demoMod.createSamplePhotoFile()
           : kind === 'audio'
-            ? await createSampleAudioFile()
-            : await createSamplePdfFile();
+            ? await demoMod.createSampleAudioFile()
+            : await demoMod.createSamplePdfFile();
       await ingestFiles([f]);
     },
     [ingestFiles]
@@ -647,16 +810,31 @@ export const App: React.FC = () => {
 
   // Run a Quick Recipe
   const executeRecipe = async (recipe: Recipe, target: PopFile) => {
+    const jobId = `rec-${Date.now()}`;
     setActiveTab('drop-zone');
     setDropStage('editor');
     setIsProcessing(true);
     setProgressText(`Running ${recipe.name}...`);
+    addJob({
+      id: jobId,
+      title: `${recipe.name} • ${target.name}`,
+      stage: 'Starting recipe...',
+      status: 'running',
+      progress: 10,
+      startedAt: Date.now(),
+      originalSize: target.size,
+      engineLabel: 'Browser',
+    });
     try {
-      const res = await runRecipeOnFile(target, recipe, (lbl, pct) =>
-        setProgressText(`${lbl} (${pct}%)`)
-      );
+      const { runRecipeOnFile } = await import('./recipes/runner');
+      const res = await runRecipeOnFile(target, recipe, (lbl, pct) => {
+        setProgressText(`${lbl} (${pct}%)`);
+        updateJob(jobId, { stage: lbl, progress: pct });
+      });
+      setJobs((prev) => prev.filter((j) => j.id !== jobId));
       await handleResultReady(res);
     } catch (err) {
+      updateJob(jobId, { status: 'failed', stage: 'Failed', error: String(err), endedAt: Date.now() });
       showToast(`Recipe failed: ${String(err)}`);
     } finally {
       setIsProcessing(false);
@@ -680,6 +858,31 @@ export const App: React.FC = () => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+
+  const handleChainOutput = useCallback(async (res: ProcessedResult) => {
+    const nextFile = await createPopFile(res.outputBlob, res.outputName);
+    setActiveFile(nextFile);
+    setResult(null);
+    setInitialTool(undefined);
+    setActiveTab('drop-zone');
+    setDropStage('wheel');
+    showToast(`Chained ${res.outputName} into Radial Wheel`);
+  }, [showToast]);
+
+  const handleSelectCatalogTool = useCallback((tool: CatalogTool) => {
+    if (tool.seoPath && window.location.pathname !== tool.seoPath) {
+      window.history.pushState({}, '', tool.seoPath);
+      setSeoConfig(getSeoRoute(tool.seoPath));
+    }
+    if (activeFile) {
+      setInitialTool(tool.targetAction);
+      setActiveTab('drop-zone');
+      setDropStage('editor');
+    } else {
+      setInitialTool(tool.targetAction);
+      document.querySelector<HTMLInputElement>('input[type="file"][multiple]')?.click();
+    }
+  }, [activeFile]);
 
   const handleCopyOutput = async (res: ProcessedResult) => {
     try {
@@ -778,6 +981,7 @@ export const App: React.FC = () => {
                 onCancelGrab={handleCancelGrab}
                 onOpenQrModal={() => setQrModalOpen(true)}
                 onOpenRecordModal={() => setRecordModalOpen(true)}
+                onSelectCatalogTool={handleSelectCatalogTool}
                 onTrySample={handleTrySample}
                 isGrabbing={isGrabbing}
                 grabError={grabError}
@@ -788,11 +992,13 @@ export const App: React.FC = () => {
               <RadialWheel
                 file={activeFile}
                 multiCount={shelfFiles.length > 1 ? shelfFiles.length : 1}
+                isPro={isPro}
                 onSelectAction={handleWheelAction}
                 onOpenEditor={() => {
                   setInitialTool(undefined);
                   setDropStage('editor');
                 }}
+                onOpenCommandPalette={() => setCmdPaletteOpen(true)}
                 onPinToShelf={() => {
                   setShelfFiles((prev) =>
                     prev.some((f) => f.id === activeFile.id) ? prev : [...prev, activeFile]
@@ -804,81 +1010,88 @@ export const App: React.FC = () => {
             )}
 
             {dropStage === 'editor' && activeFile && (
-              <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
-                <QuickEditor
-                  file={activeFile}
-                  initialTool={initialTool}
-                  result={result}
-                  isBusy={isProcessing}
-                  isPro={isPro}
-                  onRequirePro={(reason) => openProModal(reason)}
-                  onResultReady={handleResultReady}
-                  onProcessingChange={(busy, txt) => {
-                    setIsProcessing(busy);
-                    if (txt) setProgressText(txt);
-                  }}
-                  onOpenWheel={() => setDropStage('wheel')}
-                  onPinToShelf={() => {
-                    setShelfFiles((prev) =>
-                      prev.some((f) => f.id === activeFile.id)
-                        ? prev
-                        : [...prev, activeFile]
-                    );
-                    showToast(`Pinned ${activeFile.name} to Float Shelf`);
-                  }}
-                />
-                <ResultCard
-                  result={result}
-                  helperOnline={helperOnline}
-                  isProcessing={isProcessing}
-                  progressText={progressText}
-                  onSaveFile={(res) => downloadBlob(res.outputBlob, res.outputName)}
-                  onCopyOutput={handleCopyOutput}
-                  onBackToWheel={() => setDropStage('wheel')}
-                  onNewFile={() => {
-                    setActiveFile(null);
-                    setResult(null);
-                    setDropStage('home');
-                  }}
-                />
-              </div>
+              <Suspense fallback={<LazyFallback label="Opening Quick Editor..." />}>
+                <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+                  <QuickEditor
+                    file={activeFile}
+                    initialTool={initialTool}
+                    result={result}
+                    isBusy={isProcessing}
+                    isPro={isPro}
+                    onRequirePro={(reason) => openProModal(reason)}
+                    onResultReady={handleResultReady}
+                    onProcessingChange={(busy, txt) => {
+                      setIsProcessing(busy);
+                      if (txt) setProgressText(txt);
+                    }}
+                    onOpenWheel={() => setDropStage('wheel')}
+                    onPinToShelf={() => {
+                      setShelfFiles((prev) =>
+                        prev.some((f) => f.id === activeFile.id)
+                          ? prev
+                          : [...prev, activeFile]
+                      );
+                      showToast(`Pinned ${activeFile.name} to Float Shelf`);
+                    }}
+                  />
+                  <ResultCard
+                    result={result}
+                    helperOnline={helperOnline}
+                    isProcessing={isProcessing}
+                    progressText={progressText}
+                    onSaveFile={(res) => downloadBlob(res.outputBlob, res.outputName)}
+                    onCopyOutput={handleCopyOutput}
+                    onBackToWheel={() => setDropStage('wheel')}
+                    onChainNext={handleChainOutput}
+                    onNewFile={() => {
+                      setActiveFile(null);
+                      setResult(null);
+                      setDropStage('home');
+                    }}
+                  />
+                </div>
+              </Suspense>
             )}
           </>
         )}
 
         {activeTab === 'quick-recipes' && (
-          <QuickRecipesTab
-            recipes={allRecipes}
-            isPro={isPro}
-            onRequirePro={(reason) => openProModal(reason)}
-            onRunRecipe={handleRunRecipe}
-            onAddRecipe={(rec) => {
-              const next = [...customRecipes, rec];
-              setCustomRecipes(next);
-              saveCustomRecipes(next);
-            }}
-            onDeleteRecipe={(id) => {
-              const next = customRecipes.filter((r) => r.id !== id);
-              setCustomRecipes(next);
-              saveCustomRecipes(next);
-            }}
-          />
+          <Suspense fallback={<LazyFallback label="Loading recipes..." />}>
+            <QuickRecipesTab
+              recipes={allRecipes}
+              isPro={isPro}
+              onRequirePro={(reason) => openProModal(reason)}
+              onRunRecipe={handleRunRecipe}
+              onAddRecipe={(rec) => {
+                const next = [...customRecipes, rec];
+                setCustomRecipes(next);
+                saveCustomRecipes(next);
+              }}
+              onDeleteRecipe={(id) => {
+                const next = customRecipes.filter((r) => r.id !== id);
+                setCustomRecipes(next);
+                saveCustomRecipes(next);
+              }}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'history-shelf' && (
-          <HistoryShelfTab
-            entries={history}
-            searchInputRef={historySearchRef}
-            onDownload={(entry) => downloadBlob(entry.blob, entry.outputName)}
-            onDelete={async (id) => {
-              await deleteHistoryEntry(id);
-              setHistory(await listHistoryEntries());
-            }}
-            onClearAll={async () => {
-              await clearHistoryEntries();
-              setHistory([]);
-            }}
-          />
+          <Suspense fallback={<LazyFallback label="Loading history..." />}>
+            <HistoryShelfTab
+              entries={history}
+              searchInputRef={historySearchRef}
+              onDownload={(entry) => downloadBlob(entry.blob, entry.outputName)}
+              onDelete={async (id) => {
+                await deleteHistoryEntry(id);
+                setHistory(await listHistoryEntries());
+              }}
+              onClearAll={async () => {
+                await clearHistoryEntries();
+                setHistory([]);
+              }}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -910,35 +1123,75 @@ export const App: React.FC = () => {
         }}
       />
 
-      <QrModal open={qrModalOpen} onClose={() => setQrModalOpen(false)} />
-
-      <MediaCaptureModal
-        open={recordModalOpen}
-        onClose={() => setRecordModalOpen(false)}
-        onCaptured={(file) => ingestFiles([file])}
-      />
-
-      <CommandPalette
-        open={cmdPaletteOpen}
-        recipes={allRecipes}
-        hasActiveFile={Boolean(activeFile)}
-        onClose={() => setCmdPaletteOpen(false)}
-        onExecuteRoute={handleExecuteRoute}
-        onRunRecipe={handleRunRecipe}
-      />
-
-      <ProModal
-        open={proModalOpen}
-        license={proLicense}
-        reason={proReason}
-        onClose={() => setProModalOpen(false)}
-        onLicenseChange={(next) => {
-          setProLicense(next);
-          if (next) showToast('PopDrop Pro unlocked!');
+      <JobQueueDrawer
+        jobs={jobs}
+        onCancelJob={(id) => {
+          const j = jobs.find((x) => x.id === id);
+          j?.onCancel?.();
+        }}
+        onDismissJob={(id) => setJobs((prev) => prev.filter((j) => j.id !== id))}
+        onClearFinished={() =>
+          setJobs((prev) => prev.filter((j) => j.status === 'running' || j.status === 'queued'))
+        }
+        onDownloadJob={(job) => {
+          if (job.result) downloadBlob(job.result.outputBlob, job.result.outputName);
+        }}
+        onSaveAllZip={async (list) => {
+          const { createZipFromFiles } = await import('./engines/utilityEngine');
+          const files = list
+            .filter((j) => j.result?.outputBlob)
+            .map((j) => ({ name: j.result!.outputName, blob: j.result!.outputBlob }));
+          if (files.length === 0) return;
+          const zip = await createZipFromFiles(files);
+          downloadBlob(zip, `popdrop-jobs-${Date.now()}.zip`);
+        }}
+        onCopyJob={(job) => {
+          if (job.result) handleCopyOutput(job.result);
+        }}
+        onChainJob={(job) => {
+          if (job.result) handleChainOutput(job.result);
         }}
       />
 
-      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <Suspense fallback={null}>
+        {qrModalOpen && <QrModal open={qrModalOpen} onClose={() => setQrModalOpen(false)} />}
+
+        {recordModalOpen && (
+          <MediaCaptureModal
+            open={recordModalOpen}
+            onClose={() => setRecordModalOpen(false)}
+            onCaptured={(file) => ingestFiles([file])}
+          />
+        )}
+
+        {cmdPaletteOpen && (
+          <CommandPalette
+            open={cmdPaletteOpen}
+            recipes={allRecipes}
+            hasActiveFile={Boolean(activeFile)}
+            onClose={() => setCmdPaletteOpen(false)}
+            onExecuteRoute={handleExecuteRoute}
+            onRunRecipe={handleRunRecipe}
+          />
+        )}
+
+        {proModalOpen && (
+          <ProModal
+            open={proModalOpen}
+            license={proLicense}
+            reason={proReason}
+            onClose={() => setProModalOpen(false)}
+            onLicenseChange={(next) => {
+              setProLicense(next);
+              if (next) showToast('PopDrop Pro unlocked!');
+            }}
+          />
+        )}
+
+        {shortcutsOpen && (
+          <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        )}
+      </Suspense>
 
       {/* Full-Window Drag-Over Halo */}
       {isWindowDragging && (
